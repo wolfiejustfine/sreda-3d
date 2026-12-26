@@ -1,0 +1,128 @@
+[
+  {
+    "id": "01",
+    "label": "Сцена",
+    "role": "afisha",
+    "eye": [
+      0,
+      2.19,
+      9.3
+    ],
+    "target": [
+      0,
+      1.37,
+      0
+    ],
+    "vertical": 48,
+    "portrait": 74,
+    "frame": 1
+  },
+  {
+    "id": "02",
+    "label": "Экран",
+    "role": "cinema",
+    "eye": [
+      0,
+      1.645,
+      6.04
+    ],
+    "target": [
+      0,
+      2.37,
+      -1.69
+    ],
+    "vertical": 42,
+    "portrait": 89,
+    "frame": 21
+  },
+  {
+    "id": "03",
+    "label": "Микрофон",
+    "role": "talk",
+    "eye": [
+      0.105,
+      1.978,
+      0.753
+    ],
+    "target": [
+      0,
+      2.021,
+      0
+    ],
+    "vertical": 31,
+    "portrait": 42,
+    "frame": 41
+  },
+  {
+    "id": "04",
+    "label": "Стеллаж",
+    "role": "about",
+    "eye": [
+      -2.39,
+      1.788,
+      8.625
+    ],
+    "target": [
+      -3.391,
+      1.63,
+      11.295
+    ],
+    "vertical": 62,
+    "portrait": 74,
+    "frame": 61
+  },
+  {
+    "id": "05",
+    "label": "Мастерская",
+    "role": "family",
+    "eye": [
+      2.162,
+      1.907,
+      8.673
+    ],
+    "target": [
+      3.389,
+      1.589,
+      11.185
+    ],
+    "vertical": 54,
+    "portrait": 79,
+    "frame": 81
+  },
+  {
+    "id": "06",
+    "label": "Касса",
+    "role": "tickets",
+    "eye": [
+      -0.568,
+      1.88,
+      9.371
+    ],
+    "target": [
+      -1.372,
+      1.631,
+      12.737
+    ],
+    "vertical": 52,
+    "portrait": 83,
+    "frame": 101
+  },
+  {
+    "id": "07",
+    "label": "Дверь",
+    "role": "contact",
+    "eye": [
+      0.559,
+      1.875,
+      9.89
+    ],
+    "target": [
+      1.524,
+      1.987,
+      13.283
+    ],
+    "vertical": 54,
+    "portrait": 68,
+    "frame": 121
+  }
+]

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#181411">
+<meta name="robots" content="noindex,nofollow">
+<title>Среда 3D · Демонстрация зала в Анапе</title>
+<link rel="icon" href="data:,">
+<link rel="preload" href="assets/Literata.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="style.css">
+<meta name="description" content="Интерактивная 3D-концепция культурного центра «Среда» в Анапе. Тестовая афиша без продажи билетов и регистрации.">
+</head>
+<body data-mode="loading" data-page="home">
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+ <symbol id="star" viewBox="0 0 32 32"><path fill="currentColor" stroke="none" d="M16 0l1.9 11.9L25 7l-4.9 7.1L32 16l-11.9 1.9L25 25l-7.1-4.9L16 32l-1.9-11.9L7 25l4.9-7.1L0 16l11.9-1.9L7 7l7.1 4.9Z"/></symbol>
+ <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+ <symbol id="external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+ <symbol id="pin" viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.85"/></symbol>
+ <symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18M7 14h1m4 0h1m-6 3.5h1"/></symbol>
+ <symbol id="ticket" viewBox="0 0 24 24"><path d="M2 5h20v4a3 3 0 0 0 0 6v4H2v-4a3 3 0 0 0 0-6V5zm8 1v2m0 3v2m0 3v2"/></symbol>
+ <symbol id="bars" viewBox="0 0 24 24"><path d="M2 8.5h20M2 15.5h20"/></symbol>
+ <symbol id="cross" viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></symbol>
+ <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4 4 10-10" stroke-width="2.4"/></symbol>
+ <symbol id="compass" viewBox="0 0 26 26"><circle cx="13" cy="13" r="11.5"/><path d="m18.7 7.3-3.5 7.9-7.9 3.5 3.5-7.9Z"/></symbol>
+ <symbol id="next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+ <symbol id="phone" viewBox="0 0 24 24"><path d="M7 3H4Q2 3 3 8a19 19 0 0 0 13 13q5 1 5-1v-4l-5-2-2 2a15 15 0 0 1-6-6l2-2Z"/></symbol>
+</svg>
+<div id="space">
+ <picture id="cover"><source media="(max-width:760px)" srcset="assets/portrait.webp"><img src="assets/hall.webp" fetchpriority="high" alt="Красные кресла по сторонам прохода. Микрофон в тёплом луче на сцене"></picture>
+ <canvas id="hall" tabindex="-1" aria-label="Интерактивный зал. Выбор доступен также в меню и в режиме осмотра"></canvas>
+ <div id="light"></div>
+ <div id="objectHint" aria-hidden="true" hidden></div>
+ <div id="main">
+  <button id="skip" hidden data-do="skip" aria-label="Пропустить вступление">
+   <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" opacity=".36"/><circle class="progress" cx="16" cy="16" r="14" pathLength="1"/><path d="M12 11 19 16 12 21Z M20.5 11V21"/></svg><span>Пропустить<span class="extended"> вступление</span></span>
+  </button>
+  <header id="head">
+   <button id="brand" data-do="home"><span>Среда</span><span class="town"><span>Культурный центр</span><b>Анапа</b></span></button>
+   <nav aria-label="Быстрые переходы">
+    <button id="top-afisha" data-do="afisha">Афиша</button>
+    <button id="top-family" data-do="family">Детям</button>
+    <button id="top-about" data-do="about">О центре</button>
+    <button id="top-contact" data-do="contact">Как добраться</button>
+   </nav>
+   <div class="row"><button id="top-tickets" class="pill mainbtn" data-do="tickets"><svg><use href="#ticket"/></svg>Билеты</button>
+   <button id="top-menu" data-do="menu"><svg><use href="#bars"/></svg>Меню</button></div>
+  </header>
+  <div id="announce">
+@@HERO@@
+  </div>
+  <button id="look" data-do="explore">Осмотреть зал<span><svg><use href="#compass"/></svg></span></button>
+  <footer>
+    <button id="address" data-do="contact"><svg><use href="#pin"/></svg><span><b>Как добраться</b>Анапа, улица Ленина, 3</span><svg class="to"><use href="#external"/></svg><svg class="toMob"><use href="#next"/></svg></button>
+    <a class="flatOnly phone" href="tel:+79166504726">+7 (916) 650-47-26</a>
+    <div class="footmode">
+     <span id="stamp">Демо · афиша от @@STAMP@@</span>
+     <button class="switch" id="h-motion" data-do="motion" role="switch" aria-checked="false"><i></i>Без движения</button>
+     <button class="switch" id="h-flat" data-do="flat" role="switch" aria-checked="false"><i></i>Без 3D</button>
+    </div>
+  </footer>
+ </div>
+ <main id="route" hidden></main>
+ <div class="sr" id="status" role="status"></div>
+</div>
+<noscript>
+ <style>#space{display:none}body{overflow:auto;background:#f2eee8;color:#242424}</style>
+ <article class="plain"><h1>Среда · Анапа</h1><p>Демонстрация зала. Продажа и регистрация отключены. Афиша от @@STAMP@@. Время Анапы. Даты приведены на момент выгрузки.</p>
+ <img src="assets/hall.webp" alt="Зал и сцена" width="100%">
+ <nav><a href="#days">Афиша</a> · <a href="#kids">Детям</a> · <a href="#road">Как добраться</a> · <a href="#cash">Билеты</a></nav>
+ <h2 id="days">Программа</h2><ol>@@ROWS@@</ol>
+ <h2 id="kids">Детям</h2><p>@@FAMILY@@</p>
+ <h2 id="cash">Билеты и регистрация</h2><p>@@PLAINLINK@@</p>
+ <h2 id="road">Как добраться</h2><p>Анапа, улица Ленина, 3. По данным Timepad, вход со стороны ресторана «Луи Пастер».</p>
+ <a href="tel:+79166504726">+7 (916) 650-47-26</a></article>
+</noscript>
+<dialog id="review" aria-labelledby="review-title">
+ <div class="summaryHead"><div class="eyebrow"><svg aria-hidden="true"><use href="#star"/></svg>Демонстрация</div><button id="review-close" aria-label="Закрыть"><svg aria-hidden="true"><use href="#cross"/></svg></button></div>
+ <p class="review-kind"></p>
+ <h2 id="review-title"></h2>
+ <p class="review-slot"></p>
+ <p class="review-venue"></p>
+ <p class="review-note"></p>
+ <p class="review-block"></p>
+ <button id="review-return" class="pill olive full">Вернуться к сеансу</button>
+</dialog>
+<script id="data" type="application/json">@@DATA@@</script>
+<script>@@FORMAT@@</script>
+<script src="app.js"></script>
+</body>
+</html>

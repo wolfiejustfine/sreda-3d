@@ -1,0 +1,314 @@
+{
+  "meta": {
+    "schema": 6,
+    "as_of": "2026-12-26",
+    "timezone": "Europe/Moscow",
+    "city": "Анапа",
+    "demo": true
+  },
+  "events": [
+    {
+      "id": "E01",
+      "title": "Щелкунчик",
+      "genre": "Театр в кино",
+      "description": "Балет Дрезденской оперы о девочке, чей деревянный солдатик оживает в рождественскую ночь.",
+      "age_min": 6,
+      "duration_min": 95,
+      "duration_range_min": null,
+      "speaker": null,
+      "family": false,
+      "caption": "Балет на большом экране"
+    },
+    {
+      "id": "E02",
+      "title": "Я — Сергей Образцов",
+      "genre": "Театр в кино",
+      "description": "Куклы, хроника и рисунки помогают рассказать о жизни Сергея Образцова по его воспоминаниям.",
+      "age_min": 16,
+      "duration_min": 85,
+      "duration_range_min": null,
+      "speaker": null,
+      "family": false,
+      "caption": ""
+    },
+    {
+      "id": "E03",
+      "title": "Большая арка",
+      "genre": "Кино",
+      "description": "Датский архитектор выигрывает конкурс на парижскую арку и пытается сохранить замысел в споре с заказчиками. Французская речь, русские субтитры.",
+      "age_min": 18,
+      "duration_min": 107,
+      "duration_range_min": null,
+      "speaker": null,
+      "family": false,
+      "caption": ""
+    },
+    {
+      "id": "E04",
+      "title": "Рождественская история",
+      "genre": "Театр в кино",
+      "description": "В кукольном мюзикле по Диккенсу три духа показывают Скруджу, как его решения меняют жизнь близких.",
+      "age_min": 12,
+      "duration_min": 91,
+      "duration_range_min": null,
+      "speaker": null,
+      "family": true,
+      "caption": "Семейный мюзикл"
+    },
+    {
+      "id": "E05",
+      "title": "Рождество в русской живописи",
+      "genre": "Лекция",
+      "description": "Как художники разных эпох изображали Рождество и откуда в их работах взялись узнаваемые символы.",
+      "age_min": 12,
+      "duration_min": 90,
+      "duration_range_min": null,
+      "speaker": "Ольга Иевлева",
+      "family": false,
+      "caption": ""
+    },
+    {
+      "id": "E06",
+      "title": "Как выучить, а не вечно учить иностранный язык?",
+      "genre": "Лекция",
+      "description": "Как выбрать язык для себя или ребёнка и с чего начать занятия. Время на вопросы включено.",
+      "age_min": 12,
+      "duration_min": 90,
+      "duration_range_min": null,
+      "speaker": "Ольга Головина",
+      "family": false,
+      "caption": ""
+    },
+    {
+      "id": "E07",
+      "title": "Мёртвые души",
+      "genre": "Театр в кино",
+      "description": "Два актёра Театра Вахтангова проводят зрителя от детства Чичикова до поездок по губерниям.",
+      "age_min": 12,
+      "duration_min": 109,
+      "duration_range_min": null,
+      "speaker": null,
+      "family": false,
+      "caption": ""
+    },
+    {
+      "id": "E08",
+      "title": "Тревога и я: кто кого?",
+      "genre": "Лекция",
+      "description": "Встреча о том, как распознавать тревогу и находить опору. В конце можно задать вопросы.",
+      "age_min": 18,
+      "duration_min": 90,
+      "duration_range_min": null,
+      "speaker": "Алина Мельник",
+      "family": false,
+      "caption": ""
+    },
+    {
+      "id": "E09",
+      "title": "Праздничное открытие Культурного центра «Среда»",
+      "genre": "Открытие",
+      "description": "Организаторы представят программу центра. Затем покажут и обсудят «Июльский дождь». Нужна регистрация.",
+      "age_min": 12,
+      "duration_min": null,
+      "duration_range_min": [
+        120,
+        180
+      ],
+      "speaker": null,
+      "family": false,
+      "caption": ""
+    }
+  ],
+  "sessions": [
+    {
+      "id": "S01",
+      "event_id": "E01",
+      "date_local": "2027-01-05",
+      "time_local": "12:00",
+      "participation": "paid",
+      "venue": "Культурный центр «Среда», Анапа, ул. Ленина, 3",
+      "status": "listed",
+      "old_slot": ""
+    },
+    {
+      "id": "S02",
+      "event_id": "E02",
+      "date_local": "2027-01-05",
+      "time_local": "16:00",
+      "participation": "paid",
+      "venue": "Культурный центр «Среда», Анапа, ул. Ленина, 3",
+      "status": "listed",
+      "old_slot": ""
+    },
+    {
+      "id": "S03",
+      "event_id": "E03",
+      "date_local": "2027-01-05",
+      "time_local": "19:00",
+      "participation": "paid",
+      "venue": "Культурный центр «Среда», Анапа, ул. Ленина, 3",
+      "status": "listed",
+      "old_slot": ""
+    },
+    {
+      "id": "S04",
+      "event_id": "E04",
+      "date_local": "2027-01-06",
+      "time_local": "12:00",
+      "participation": "paid",
+      "venue": "Культурный центр «Среда», Анапа, ул. Ленина, 3",
+      "status": "listed",
+      "old_slot": ""
+    },
+    {
+      "id": "S05",
+      "event_id": "E01",
+      "date_local": "2027-01-06",
+      "time_local": "16:00",
+      "participation": "paid",
+      "venue": "Культурный центр «Среда», Анапа, ул. Ленина, 3",
+      "status": "listed",
+      "old_slot": ""
+    },
+    {
+      "id": "S06",
+      "event_id": "E02",
+      "date_local": "2027-01-06",
+      "time_local": "19:00",
+      "participation": "paid",
+      "venue": "Культурный центр «Среда», Анапа, ул. Ленина, 3",
+      "status": "listed",
+      "old_slot": ""
+    },
+    {
+      "id": "S07",
+      "event_id": "E05",
+      "date_local": "2027-01-08",
+      "time_local": "13:00",
+      "participation": "paid",
+      "venue": "Культурный центр «Среда», Анапа, ул. Ленина, 3",
+      "status": "listed",
+      "old_slot": ""
+    },
+    {
+      "id": "S08",
+      "event_id": "E02",
+      "date_local": "2027-01-09",
+      "time_local": "20:00",
+      "participation": "paid",
+      "venue": "Культурный центр «Среда», Анапа, ул. Ленина, 3",
+      "status": "listed",
+      "old_slot": ""
+    },
+    {
+      "id": "S09",
+      "event_id": "E03",
+      "date_local": "2027-01-10",
+      "time_local": "20:00",
+      "participation": "paid",
+      "venue": "Культурный центр «Среда», Анапа, ул. Ленина, 3",
+      "status": "listed",
+      "old_slot": ""
+    },
+    {
+      "id": "S10",
+      "event_id": "E04",
+      "date_local": "2027-01-12",
+      "time_local": "15:00",
+      "participation": "paid",
+      "venue": "Культурный центр «Среда», Анапа, ул. Ленина, 3",
+      "status": "listed",
+      "old_slot": ""
+    },
+    {
+      "id": "S11",
+      "event_id": "E01",
+      "date_local": "2027-01-12",
+      "time_local": "19:00",
+      "participation": "paid",
+      "venue": "Культурный центр «Среда», Анапа, ул. Ленина, 3",
+      "status": "listed",
+      "old_slot": ""
+    },
+    {
+      "id": "S12",
+      "event_id": "E06",
+      "date_local": "2027-01-13",
+      "time_local": "12:00",
+      "participation": "paid",
+      "venue": "Культурный центр «Среда», Анапа, ул. Ленина, 3",
+      "status": "listed",
+      "old_slot": ""
+    },
+    {
+      "id": "S13",
+      "event_id": "E07",
+      "date_local": "2027-01-13",
+      "time_local": "18:00",
+      "participation": "paid",
+      "venue": "Культурный центр «Среда», Анапа, ул. Ленина, 3",
+      "status": "listed",
+      "old_slot": ""
+    },
+    {
+      "id": "S14",
+      "event_id": "E03",
+      "date_local": "2027-01-14",
+      "time_local": "16:00",
+      "participation": "paid",
+      "venue": "Культурный центр «Среда», Анапа, ул. Ленина, 3",
+      "status": "listed",
+      "old_slot": ""
+    },
+    {
+      "id": "S15",
+      "event_id": "E07",
+      "date_local": "2027-01-14",
+      "time_local": "19:00",
+      "participation": "paid",
+      "venue": "Культурный центр «Среда», Анапа, ул. Ленина, 3",
+      "status": "listed",
+      "old_slot": ""
+    },
+    {
+      "id": "S16",
+      "event_id": "E08",
+      "date_local": "2027-01-15",
+      "time_local": "18:30",
+      "participation": "paid",
+      "venue": "Культурный центр «Среда», Анапа, ул. Ленина, 3",
+      "status": "listed",
+      "old_slot": ""
+    },
+    {
+      "id": "S17",
+      "event_id": "E04",
+      "date_local": "2027-01-16",
+      "time_local": "15:00",
+      "participation": "paid",
+      "venue": "Культурный центр «Среда», Анапа, ул. Ленина, 3",
+      "status": "listed",
+      "old_slot": ""
+    },
+    {
+      "id": "S18",
+      "event_id": "E07",
+      "date_local": "2027-01-16",
+      "time_local": "19:00",
+      "participation": "paid",
+      "venue": "Культурный центр «Среда», Анапа, ул. Ленина, 3",
+      "status": "listed",
+      "old_slot": ""
+    },
+    {
+      "id": "S19",
+      "event_id": "E09",
+      "date_local": "2027-01-17",
+      "time_local": "17:00",
+      "participation": "free_registration",
+      "venue": "Культурный центр «Среда», Анапа, ул. Ленина, 3",
+      "status": "listed",
+      "old_slot": ""
+    }
+  ]
+}
