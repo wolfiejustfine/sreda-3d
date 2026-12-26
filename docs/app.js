@@ -165,6 +165,14 @@ root.addEventListener('scroll',()=>{
 window.addEventListener('pagehide',snapshot);
 const switches=prefix=>btn(prefix+'-motion','motion','<i></i>Без движения','switch','role="switch"')+
   btn(prefix+'-flat','flat','<i></i>Без 3D','switch','role="switch"');
+function problem(){
+  if(!failed)return '';
+  if(/WebGL 2 недоступен/.test(failed))return 'WebGL 2 недоступен в этом браузере';
+  if(/Контекст/.test(failed))return 'Прервалась работа WebGL';
+  if(/module|import/i.test(failed))return 'Не удалось загрузить модуль 3D';
+  if(/GLB|модел|фойе|проекци|fetch|Load failed|network/i.test(failed))return 'Не удалось загрузить ресурсы зала';
+  return 'Не удалось отрисовать зал';
+}
 function modes(){
   introControl();
   const mode=flat||failed?'flat':loaded?'live':'loading';
@@ -174,12 +182,12 @@ function modes(){
     const f=el.dataset.do==='flat';
     el.setAttribute('aria-checked',String(f?mode==='flat':quiet));
     el.disabled=f?!!failed:motionPref.matches;
-    el.title=el.disabled?(f?'3D недоступно. Программа работает в обычном режиме':'Включено ограничение движения в системе'):'';
+    el.title=el.disabled?(f?problem()+'. Афиша работает без 3D.':'Включено ограничение движения в системе'):'';
   });
   const stamp=$('#stamp');
   stamp.textContent=(failed?'3D недоступно · ':'')+'Тестовая афиша · '+mark;
   $('#look').hidden=mode==='flat';
-  if(failed)$('#status').textContent='3D недоступно. Афиша и билеты открываются обычным способом.';
+  $('#status').textContent=failed?problem()+'. Афиша и выбор сеанса работают без 3D.':'';
 }
 const top=(right='contact')=>'<div class="topbar">'+btn('to-hall','home',icon('arrow','back')+'В зал')+
   (right==='contact'?btn('to-contact','contact',icon('pin')+'Как добраться','wide'):
@@ -471,6 +479,7 @@ window.addEventListener('offline',network);window.addEventListener('online',netw
 function failure(why){
  endIntro('unavailable',false);
  failed=why||'Не удалось загрузить ресурсы зала';loaded=false;
+ console.warn('Среда 3D · '+problem(),String(failed).slice(0,200));
  modes();
 }
 function reveal(){
