@@ -169,13 +169,13 @@ function audience(materials,lite){
   for(const [key,arr,n] of [['position',pos,3],['dye',rgb,3],['role',type,2]])
     geo.setAttribute(key,new T.Float32BufferAttribute(arr,n));
   geo.setIndex(faces);geo.computeVertexNormals();
-  const turn={value:0};
+  const turn={value:0},curtain={value:-1};
   const mat=new T.ShaderMaterial({
-    uniforms:{turn,cue:materials.uniforms.cue},side:T.DoubleSide,
+    uniforms:{turn,curtain,cue:materials.uniforms.cue},side:T.DoubleSide,
     vertexShader:`
       attribute vec3 dye;
       attribute vec2 role;
-      uniform float turn;
+      uniform float turn,curtain;
       varying vec3 N,P,col,loc;
       varying float part;
       mat2 spin(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
@@ -186,10 +186,23 @@ function audience(materials,lite){
         float tilt=turn*(1.-id);
         float roll=mix(-.045,.011,id)-.172*tilt;
         float yaw=mix(.13,.293,id)-.77*tilt;
+        float pitch=.036+tilt*.119;
+        // Two independent responses. Lean in as the drapes part, follow
+        // the boat, then look up at the lighthouse in the last movement.
+        if(curtain>=0.){
+          float t=max(0.,curtain-.37*id);
+          float rise=smoothstep(.55,2.4,t)-smoothstep(3.1,5.4,t);
+          float gaze=smoothstep(3.0,9.3,t)-smoothstep(10.,12.8,t);
+          float sky=smoothstep(9.9,11.8,t)-smoothstep(13.2,15.,t);
+          yaw+=.36*rise-.38*gaze+.31*sky;
+          pitch+=-.09*rise-.10*gaze+.24*sky;
+          p.z-=.09*waist*rise;
+          roll+=.049*sin(t*1.2+id)*gaze;
+        }
         p.y-=1.09;
-        p.yz=spin((.036+tilt*.119)*head)*p.yz;
+        p.yz=spin(pitch*head)*p.yz;
         p.y+=1.09;
-        n.yz=spin((.036+tilt*.119)*head)*n.yz;
+        n.yz=spin(pitch*head)*n.yz;
         mat2 swivel=spin(-yaw*(.16+.84*head));
         p.xz=swivel*p.xz;n.xz=swivel*n.xz;
         p.y-=.78;
@@ -205,7 +218,7 @@ function audience(materials,lite){
     fragmentShader:`
       varying vec3 N,P,col,loc;
       varying float part;
-      uniform float cue;
+      uniform float cue,curtain;
       void main(){
         vec3 n=normalize(N),v=normalize(cameraPosition-P);
         float lit=max(0.,dot(n,normalize(vec3(-.72,.87,-.57))));
@@ -217,6 +230,11 @@ function audience(materials,lite){
         vec3 glow=vec3(1.,.58,.26);
         vec3 c=col*(.39+.73*lit+.074*weave);
         c+=glow*(.59*rim+.18*lit*lit+.022*hair)*(.56+.44*lit)*(.78+.36*weave);
+        if(curtain>=0.) {
+          float night=smoothstep(6.4,10.3,curtain);
+          c=c*mix(vec3(1.,.89,.85),vec3(.46,.59,.88),night)
+             +mix(vec3(.44,.16,.03),vec3(.08,.27,.39),night)*rim*lit;
+        }
         c*=mix(.35,1.,smoothstep(.88,1.08,loc.y))*(.45+.55*cue);
         gl_FragColor=vec4(c,1.);
       }`
@@ -224,7 +242,7 @@ function audience(materials,lite){
   const mesh=new T.Mesh(geo,mat);
   mesh.name='audience';
   mesh.frustumCulled=false;mesh.renderOrder=10;
-  return {mesh,turn};
+  return {mesh,turn,curtain};
 }
 
 export async function build(scene,materials,lite){

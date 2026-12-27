@@ -199,7 +199,7 @@ const roomAudio=(()=>{
   },delay);
  }
  function cue(){
-  if(s.page==='menu'||s.page==='tour')return '';
+  if(s.page==='menu'||s.page==='tour'||s.page==='seats')return '';
   return ({cinema:'projector',talk:'seat',family:'paper'})[climate()]||'hall';
  }
  function change(){
@@ -325,7 +325,14 @@ const narrator=(()=>{
    sync();return true;
   }catch{failed();return false}
  }
- return {status,stop,start,sync,toggle,leave};
+ function sample(){
+   if(!engine)engine=new Context();
+   const unlock=engine.resume();
+   if(!promise)promise=fetchTrack().then(data=>{track=data}).catch(err=>{promise=null;throw err});
+   return Promise.all([unlock,promise]).then(()=>[engine,track]);
+ }
+ function rest(){if(engine&&!enabled)engine.suspend().catch(()=>{})}
+ return {status,stop,start,sync,toggle,leave,sample,rest};
 })();
 // The three stops share one history entry. Changing stops never changes the chosen showing.
 const chapters17=[
@@ -619,14 +626,25 @@ const lightDesk=(()=>{
     if(quiet)freeze();
     place();
  }
- return {info,tools,sync,act,end,place};
+ // Restore only the steady spot. A pointer capture or a particle burst
+ // belongs to the old gesture and must never be replayed by navigation.
+ function bookmark(){return manual?{gel,u,v,phase}:null}
+ function recall(spot){
+   if(!spot||!ready()||!stage()||!Number.isInteger(spot.gel)||!gels[spot.gel]||
+      !Number.isFinite(spot.u)||!Number.isFinite(spot.v))return;
+   gel=spot.gel;u=clamp(spot.u);v=clamp(spot.v);
+   phase=!quiet&&Number.isFinite(spot.phase)?spot.phase:0;
+   manual=live=true;alpha=1;star=quiet?0:1;gather=performance.now()-640;
+   pad.firstChild.hidden=true;panel();place();push(false);announce();
+ }
+ return {info,tools,sync,act,end,place,bookmark,recall};
 })();
 
 // One finite performance. The same three stops also work as an illustrated
 // programme when WebGL is unavailable. No second canvas, audio or timer.
 const theatre=(()=>{
  const duration=15,unfolded=3.08;
- let grip=null;
+ let grip=null,returnSpot=null;
  const cues=[
    [0,'Занавес','Два софита освещают складки красного занавеса.','assets/play-curtain.webp'],
    [5.8,'Парусник','Белый парусник выходит в море на фоне закатного солнца.','assets/play-sail.webp'],
@@ -710,10 +728,13 @@ const theatre=(()=>{
      mode=body.dataset.mode;
      if(mode==='flat'){
        grip=null;automatic=false;playing=false;cancelAnimationFrame(frame);
-       position=cues[cue<0?1:cue][0];
+       if(cue>=0)position=cues[cue][0];
      }
      if(mode==='live'&&automatic&&!quiet&&!document.hidden)play();
      else render(true);
+   }
+   if(returnSpot&&mode==='live'&&!document.hidden){
+     const spot=returnSpot;returnSpot=null;lightDesk.recall(spot);
    }
    if(quiet&&automatic)pause();
  }
@@ -748,14 +769,17 @@ const theatre=(()=>{
      cloth.addEventListener(name,e=>{if(grip?.id===e.pointerId)pause()});
    }
  }
- function enter(){
-   active=true;position=quiet||body.dataset.mode==='flat'?cues[1][0]:0;
-   automatic=!quiet&&!document.hidden;mode='';cue=-1;
+ function bookmark(){return {time:position,spot:lightDesk.bookmark()||returnSpot}}
+ function enter(hold){
+   active=true;
+   position=hold?hold.time:quiet||body.dataset.mode==='flat'?cues[1][0]:0;
+   returnSpot=hold?.spot||null;
+   automatic=!hold&&!quiet&&!document.hidden;mode='';cue=-1;
    connectCloth();
    $('#play-time').addEventListener('input',e=>seek(e.target.valueAsNumber));
    sync();
  }
- function exit(){grip=null;active=playing=automatic=false;cancelAnimationFrame(frame);mode=''}
+ function exit(){grip=returnSpot=null;active=playing=automatic=false;cancelAnimationFrame(frame);mode=''}
  function act(action,el){
    if(!active)return false;
    if(action==='perform'){automatic=false;if(playing)pause();else play()}
@@ -773,8 +797,8 @@ const theatre=(()=>{
    }
  });
  window.addEventListener('blur',pause);window.addEventListener('pagehide',pause);
- document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
- return {html,enter,exit,sync,act,pause,report:()=>({active,playing,position,mode,cue})};
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();else if(returnSpot)sync()});
+ return {html,enter,exit,sync,act,pause,bookmark,report:()=>({active,playing,position,mode,cue})};
 })();
 
 const timings={afisha:null,first3d:null,instances:0};
@@ -934,7 +958,7 @@ const playbill=(()=>{
    if(s.page!=='afisha'||!$('.billRow'))return;
    const serial=++token;
    let makeReel;
-   try{({makeReel}=await import('./reels.js?v=183'))}catch{return}
+   try{({makeReel}=await import('./reels.js?v=184'))}catch{return}
    if(serial!==token)return;
    const mount=document.createElement('section');mount.id='playbill';
    mount.setAttribute('aria-label','Живая афиша');
@@ -981,11 +1005,246 @@ const playbill=(()=>{
  return {row,act,enter,leave,info,sync};
 })();
 
-const diagnostic=()=>({...timings,reel:playbill.info(),light:lightDesk.info(),stage:theatre.report(),tour:tour.report(),release:$('meta[name="sreda-release"]').content,sound:roomAudio.report(),lighting:climate(),intro:{...intro},mode:body.dataset.mode,page:s.page,place:placeOf(s),date:s.sel,error:failed,quiet,passage:passage.report(),scene:view?.obs()});
+// Вид из зала. Seat ids are model instance indices, never checkout data.
+const seating=(()=>{
+ const presets=[2,20,45],labels=['У сцены','В середине','Сзади'];
+ const chair='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10V6Q5 3 8 3H16Q19 3 19 6V10M5 19v2m14-2v2"/><path d="M6 14v-2a2 2 0 0 0-4 0v4q0 3 3 3h14q3 0 3-3v-4a2 2 0 0 0-4 0v2Z"/></svg>';
+ const playIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5L20 12 6 20.5Z" fill="currentColor"/></svg>';
+ const pauseIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" stroke-width="4"/></svg>';
+ const micArt=['assets/mic-near.webp','assets/mic-middle.webp','assets/mic-far.webp'];
+ const flatArt=['assets/seat-near.webp','assets/seat-middle.webp','assets/seat-far.webp'];
+ const open=()=>s.page==='seats';
+ const available=id=>Number.isInteger(id)&&id>=0&&id<50&&id!==11&&id!==13;
+ const row=id=>1+Math.floor(id/10);
+ const column=id=>id%2?6+Math.floor(id%10/2):5-id%10/2;
+ const title=id=>'Ряд '+row(id)+' · место '+column(id);
+ const current=()=>available(s.chair)?s.chair:45;
+ const flatView=()=>body.dataset.mode==='flat';
+ let t=5.8,played=false,playing=false,stamp=0,frame=0,active=false,reading=false,speaking=false;
+ let waiting=false,token=0,sound=null,dsp=null,notice='';
+ const index=()=>flatView()?presets[(row(current())-1)>>1]:current();
+ const info=()=>open()?{id:index(),row:row(index()),column:column(index()),time:t,playing,reading,speaking,waiting,dsp,notice}:null;
+ function dots(id){
+   let a='<svg class="planSign" viewBox="0 0 88 47" aria-hidden="true"><path d="M19 4Q44 -1 69 4" stroke-width="2"/>';
+   for(let i=0;i<50;i++){
+     const x=4+(column(i)-1)*8+(i%2)*8,y=11+(row(i)-1)*8;
+     a+='<circle cx="'+x+'" cy="'+y+'" r="'+(i===id?3.7:2.48)+'" fill="'+(i===id?'#ffe5a8':available(i)?'#a88262':'#583b33')+'" stroke="none"/>';
+   }
+   return a+'</svg>';
+ }
+ function map(){
+   const block=[8,6,4,2,0,1,3,5,7,9];
+   let out='';
+   for(let j=0;j<5;j++){
+     out+='<div class="seatRow">';
+     for(const k of block){
+       const id=j*10+k;
+       if(k===1)out+='<span aria-hidden="true">'+(j+1)+'</span>';
+       out+=btn('chair-'+id,'sit',chair,'seatDot','data-chair="'+id+'" title="'+title(id)+'" aria-label="'+title(id)+(available(id)?'':' · сидит зритель')+'"'+(available(id)?'':' disabled'));
+     }
+     out+='</div>';
+   }
+   return '<dialog id="seat-map" aria-labelledby="seat-map-title"><div class="seatMapHead"><h2 id="seat-map-title">Схема зала</h2>'+
+      btn('map-return','map-close',icon('cross'),'','aria-label="Закрыть схему"')+'</div>'+
+      '<p>Выберите кресло, чтобы увидеть сцену с этого места.</p><div class="seatArch">Сцена</div>'+out+
+      '<div class="seatLegend"><span>Ваше место</span><span>Зрители</span></div><p class="seatDemo">Виртуальный зал · Без бронирования</p></dialog>';
+ }
+ function html(){
+   return '<section class="boxSeats"><header class="seatHead">'+btn('seat-back','back',icon('arrow','back')+'Назад')+
+    '<h2 tabindex="-1">Вид из зала</h2>'+btn('seat-poster','poster','Афиша'+icon('arrow'))+'</header>'+
+    '<div class="seatWindow"><img id="seat-print" hidden alt=""><div id="seat-caption" hidden></div></div>'+
+    '<div class="seatBottom"><div class="seatActions">'+
+    btn('seat-show','seat-show','','seatPlay')+btn('seat-guide','seat-guide','','seatVoice')+'</div>'+
+    '<div class="seatRail">'+btn('seat-plan','seat-map','','seatPlan','aria-haspopup="dialog" aria-controls="seat-map"')+
+    '<div class="seatPresets" role="group" aria-label="Три ракурса">'+presets.map((id,i)=>btn('seat-view-'+i,'sit',
+    '<small>Ряд '+row(id)+'</small><span>'+labels[i]+'</span>','seatPreset','data-chair="'+id+'"')).join('')+'</div>'+
+    '<div class="seatInfo"><b>Сравните звучание</b><span>Акустика смоделирована</span></div></div>'+
+    '<div id="seat-status" class="sr" role="status"></div></div>'+map()+'</section>';
+ }
+ function update(){
+   if(!active||!open())return;
+   const id=index(),fallback=flatView();
+   const b=$('#seat-plan');
+   b.innerHTML=dots(id)+'<span><b>'+title(id)+'</b><small>Схема зала '+icon('next')+'</small></span>';
+   b.disabled=fallback;
+   $$('.seatPreset,.seatDot').forEach(el=>el.setAttribute('aria-pressed',String(Number(el.dataset.chair)===id)));
+   const go=$('#seat-show'),talk=$('#seat-guide');
+   talk.disabled=!loaded&&!fallback;go.hidden=fallback;go.disabled=!loaded;go.setAttribute("aria-label",playing?"Пауза":reading||!played?"Смотреть спектакль «Бумажное море»":t>=15?"Повторить спектакль":"Продолжить спектакль");
+   go.innerHTML=playing?pauseIcon+'Пауза':playIcon+(reading||!played?'Спектакль':t>=15?'Повторить':'Продолжить');
+   go.setAttribute('aria-pressed',String(playing));
+   talk.innerHTML=(speaking||waiting?icon('silent'):icon('speaker'))+(waiting?'Загрузка…':speaking?'Остановить':'Голос гида');
+   talk.setAttribute("aria-label",speaking||waiting?"Остановить голос гида":"Послушать голос гида");talk.setAttribute("aria-pressed",String(speaking||waiting));
+   const img=$('#seat-print');
+   img.hidden=!fallback;
+   if(fallback){
+     const n=presets.indexOf(id);
+     const mic=reading&&(speaking||waiting||!!notice),key=(mic?'mic-':'play-')+id;
+     if(img.dataset.id!==key){
+       img.dataset.id=key;img.src=(mic?micArt:flatArt)[n];
+       img.alt=(mic?'Микрофон. ':'Бумажное море. ')+title(id)
+     }
+   }
+   const caption=$('#seat-caption');
+   caption.textContent=notice||(reading&&(!fallback||speaking||waiting)?chapters17[0].text:'');caption.hidden=!caption.textContent;
+   $('#seat-status').textContent=title(id)+(notice?' · '+notice:'');
+ }
+ function select(id){
+   if(!available(id)||(flatView()&&!presets.includes(id)))return;
+   s.chair=id;save();
+   update();show3d();
+   if(flatView()||!loaded)track(null);
+ }
+ function draw(){if(active&&loaded&&!flatView())view?.fromSeat(reading?-1:t,playing)}
+ function tick(now){
+   if(!active||!playing)return;
+   if(stamp)t=Math.min(15,t+Math.max(0,now-stamp)/1000);
+   stamp=now;
+   if(t>=15){playing=false;frame=0;update()}
+   draw();
+   if(playing)frame=requestAnimationFrame(tick);
+ }
+ function pause(){
+   if(!playing)return;
+   cancelAnimationFrame(frame);frame=0;stamp=0;playing=false;draw();update();
+ }
+ function start(){
+   if(playing){pause();return}
+   if(flatView()||!loaded)return;
+   if(reading||!played||t>=15)t=0;
+   stopVoice();narrator.rest();reading=false;notice='';playing=played=true;stamp=0;
+   update();draw();frame=requestAnimationFrame(tick);
+ }
+ // Short, unequal first reflections and a diffuse stereo tail. All positions
+ // share the visitor's one existing recording. No new sample or extra player.
+ let tail;
+ function graph(ctx,track){
+   const parts=[];
+   const add=n=>{parts.push(n);return n};
+   const src=add(ctx.createBufferSource());src.buffer=track;
+   const filter=add(ctx.createBiquadFilter());filter.type='lowpass';filter.Q.value=-.8;
+   const direct=add(ctx.createGain()),pan=add(ctx.createStereoPanner());
+   const wet=add(ctx.createGain()),verb=add(ctx.createConvolver());
+   if(!tail){
+     tail=ctx.createBuffer(2,Math.round(ctx.sampleRate*.78),ctx.sampleRate);
+     for(let c=0;c<2;c++){
+       let seed=93+c;
+       const data=tail.getChannelData(c);
+       for(let i=Math.ceil(.027*ctx.sampleRate);i<data.length;i++){
+         seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+         data[i]=(seed/2147483648-1)*Math.exp(-8.1*i/ctx.sampleRate)*.028;
+       }
+       for(const [ms,vol] of [[11,.42],[18,.29],[33,.23],[51,.16]])
+         data[Math.floor((ms+1.6*c)*ctx.sampleRate/1000)]+=vol;
+     }
+   }
+   verb.normalize=false;verb.buffer=tail;
+   src.connect(filter);filter.connect(direct).connect(pan).connect(ctx.destination);
+   filter.connect(verb).connect(wet).connect(ctx.destination);
+   return {src,ctx,direct,wet,filter,pan,dispose(){src.onended=null;try{src.stop()}catch{}for(const n of parts)n.disconnect()}};
+ }
+ function track(pose){
+   if(!active)return;
+   const id=index(),r=row(id)-1,j=Math.floor(id%10/2);
+   const x=pose?pose[8]:(id%2?1:-1)*(1.015+.729*j),z=pose?pose[1]:3.67+.89*r-.009*j*j;
+   const d=Math.hypot(x,z),k=Math.max(0,Math.min(1,(d-3.8)/4.3));
+   dsp={distance:d,pan:-.48*x/d,direct:.93-.49*k,wet:.13+.29*k,cut:12100-7100*k};
+   if(!sound)return;
+   const now=sound.ctx.currentTime;
+   const set=(param,v)=>pose?param.setTargetAtTime(v,now,.04):param.setValueAtTime(v,now);
+   set(sound.direct.gain,dsp.direct);set(sound.wet.gain,dsp.wet);set(sound.pan.pan,dsp.pan);set(sound.filter.frequency,dsp.cut);
+ }
+ function stopVoice(){
+   token++;waiting=speaking=false;
+   if(sound){sound.dispose();sound=null}
+ }
+ async function listen(){
+   if(speaking||waiting){stopVoice();narrator.rest();update();return}
+   pause();reading=true;notice='';waiting=true;const mine=++token;
+   update();draw();
+   try{
+     const [ctx,recording]=await narrator.sample();
+     if(!active||token!==mine)return;
+     sound=graph(ctx,recording);track(null);
+     sound.src.onended=()=>{if(token===mine){stopVoice();narrator.rest();update()}};
+     sound.src.start(0,0,17);waiting=false;speaking=true;
+   }catch{
+     if(token!==mine)return;
+     stopVoice();notice='Голос недоступен. '+chapters17[0].text;
+   }
+   update();
+ }
+ function suspend(){
+   if(!active)return;
+   pause();stopVoice();narrator.rest();update();
+ }
+ function leave(){
+   if(!active)return;
+   active=false;cancelAnimationFrame(frame);frame=0;playing=reading=played=false;
+   t=5.8;stamp=0;notice='';stopVoice();narrator.rest();
+   $('#seat-map')?.close();
+ }
+ function bookmark(){return {time:t,played,reading}}
+ function enter(hold){
+   active=true;
+   if(hold){
+     t=hold.time;played=hold.played===true;reading=hold.reading===true;
+   }
+   track(null);update();
+ }
+ function sync(){
+   if(!active)return;
+   if(flatView()||quiet)pause();
+   if(flatView()){$('#seat-map')?.close();track(null)}
+   update();
+ }
+ function act(action,el){
+   if(!open())return false;
+   const dialog=$('#seat-map');
+   switch(action){
+    case 'seat-map':
+      if(!flatView()){pause();dialog.showModal();$('#chair-'+current()).focus({preventScroll:true})}
+      break;
+    case 'map-close':dialog.close();break;
+    case 'sit':if(dialog.open)dialog.close();select(Number(el.dataset.chair));break;
+    case 'seat-guide':listen();break;
+    case 'seat-show':start();break;
+    default:return false;
+   }
+   return true;
+ }
+ document.addEventListener('keydown',e=>{
+   if(!active||e.ctrlKey||e.altKey||e.metaKey||e.defaultPrevented)return;
+   const dir=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;
+   const map=$('#seat-map');
+   if(map.open){
+     if(e.key==='Escape'){e.preventDefault();map.close();return}
+     const keys=$$('.seatDot'),here=keys.indexOf(document.activeElement);
+     const shift=dir||(e.key==='ArrowDown'?10:e.key==='ArrowUp'?-10:0);
+     if(shift&&here>=0){
+       e.preventDefault();let next=here+shift;
+       while(keys[next]?.disabled)next+=shift;
+       keys[next]?.focus();
+     }
+     return;
+   }
+   if(dir){
+     e.preventDefault();
+     let i=presets.indexOf(index());
+     if(i<0)i=(row(current())-1)>>1;
+     const n=(i+dir+3)%3;select(presets[n]);$('#seat-view-'+n).focus({preventScroll:true});
+   }
+ });
+ window.addEventListener('blur',suspend);window.addEventListener('pagehide',suspend);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend()});
+ return {html,current,title,enter,leave,info,track,sync,act,chair,bookmark,frameTime:()=>reading?-1:t};
+})();
+
+const diagnostic=()=>({...timings,seats:seating.info(),reel:playbill.info(),light:lightDesk.info(),stage:theatre.report(),tour:tour.report(),release:$('meta[name="sreda-release"]').content,sound:roomAudio.report(),lighting:climate(),intro:{...intro},mode:body.dataset.mode,page:s.page,place:placeOf(s),date:s.sel,error:failed,quiet,passage:passage.report(),scene:view?.obs()});
 Object.defineProperty(window,'sredaStatus',{value:diagnostic});
+$('#home-desk').insertAdjacentHTML('afterbegin',btn('home-seats','seats',seating.chair+'<span>Кресла</span>','seatKey','aria-label="Вид из зала · Кресла" title="Вид из кресла"'));
 const keys=entries.map(([key])=>key);
 const linkTo=state=>state.page==='about'&&state.book!=='mission'?'#about/'+state.book:state.page==='card'?(state.directEvent?'#event/'+state.directEvent:'#session/'+state.sel):state.page==='times'?'#tickets':'#'+state.page;
-const base={page:'home',stopIndex:0,at:0,place:'',day:'',genre:'',sel:'',focus:'',scroll:0,outer:0,depth:0,previous:'',sreda:11,book:'mission',slide:0,familyAge:'',version,age:'',calendar:false,month:'',directEvent:'',filterOpen:false};
+const base={page:'home',chair:45,stopIndex:0,at:0,place:'',day:'',genre:'',sel:'',focus:'',scroll:0,outer:0,depth:0,previous:'',sreda:11,book:'mission',slide:0,familyAge:'',version,age:'',calendar:false,month:'',directEvent:'',filterOpen:false};
 const placeOf=state=>state.place||({times:'tickets',lectures:'talk'}[state.page])||
   (keys.includes(state.page)?state.page:state.page==='card'?(event(byId(state.sel)).family?'family':event(byId(state.sel)).genre==='Лекция'?'talk':'cinema'):'');
 function fromURL(){
@@ -1002,7 +1261,7 @@ function fromURL(){
   if(byId(id))return {...base,page:'card',sel:id};
   if(/^(session|event)(\/|$)/.test(fragment))return {...base,page:'afisha',missing:true};
   const page=fragment==='tickets'?'times':
-    [...keys,'stage','tour','times','lectures','menu','explore','foyer'].includes(fragment)?fragment:'home';
+    [...keys,'stage','seats','tour','times','lectures','menu','explore','foyer'].includes(fragment)?fragment:'home';
   return {...base,page,sel:['talk','family'].includes(page)?lead(page):'',startHome:page==='home'};
 }
 const owns=entry=>entry?.sreda===11&&entry.version===version&&location.hash===linkTo(entry);
@@ -1018,7 +1277,25 @@ if(!history.state&&!location.hash&&!flat&&!quiet&&s.page==='home'&&!document.hid
  if(first)intro.phase='pending';
 }
 history.scrollRestoration='manual';
+// A performance bookmark belongs to a single history entry, never to a URL.
+// popstate arrives after the browser switched entries. Keep the outgoing
+// pose in memory until Forward, without calling replaceState every frame.
+const departed=new Map();
+let visitNumber=0;
+function identifyShow(entry){
+  if((entry.page==='stage'||entry.page==='seats')&&!entry.visit)
+    entry.visit=performance.timeOrigin+'-'+(++visitNumber);
+}
+function captureShow(){
+  if(s.page==='stage')s.hold=theatre.bookmark();
+  if(s.page==='seats')s.hold=seating.bookmark();
+}
+function showHold(){
+  const time=s.hold?.time;
+  return Number.isFinite(time)&&time>=0&&time<=15?s.hold:null;
+}
 function save(){
+  identifyShow(s);
   // Do not write identical history entries on scroll, focus or pagehide.
   if(!owns(history.state)||JSON.stringify(history.state)!==JSON.stringify(s)){
     history.replaceState(s,'',linkTo(s));
@@ -1033,16 +1310,20 @@ function canReturn(steps){
 
 const scroller=()=>$('#route .scroll')||root;
 function remember(el){
+  captureShow();
   s.focus=el?.id||document.activeElement?.id||'';s.scroll=scroller().scrollTop;s.outer=root.scrollTop;save();
 }
 function go(page,el,sel,extras={}){
   endIntro('choice',false);
   remember(el===canvas?document.getElementById('point-'+page)||$('#look'):el);
   const old=s.page;
+  if(page==='seats'&&extras.chair===undefined)extras={...extras,chair:45};
   if(page==='tour')extras={...extras,at:0,stopIndex:0,originSid:s.sel};
   const homeFocus=old==='home'?s.focus:s.homeFocus;
   const stepping=el?.classList.contains('step');
   s={...s,page,missing:false,directEvent:'',place:'',focus:'',scroll:0,outer:0,previous:old,depth:s.depth+1,homeFocus,...extras};
+  delete s.visit;delete s.hold;
+  identifyShow(s);
   if(sel)s.sel=sel;
   if(page==='about')s.book='mission';
   if(page==='talk'||page==='family')s.sel=lead(page,s.sel,s.familyAge);
@@ -1066,7 +1347,15 @@ function programme(el){
 function restore(entry){
   endIntro('history');
   const was=s;
+  if(was.visit){
+    captureShow();
+    departed.set(was.visit,{hold:was.hold,focus:document.activeElement?.id||was.focus});
+    if(departed.size>32)departed.delete(departed.keys().next().value);
+  }
   s=owns(entry)?{...entry}:fromURL();
+  if(departed.has(s.visit)){
+    Object.assign(s,departed.get(s.visit));departed.delete(s.visit);
+  }
   if(owns(entry)&&was.depth>s.depth&&was.sel){
     // Keep a selected showing on return, but never mix dates for unrelated events.
     if(!['talk','family','card'].includes(s.page)||(s.page==='family'&&isFamily(was.sel)))s.sel=was.sel;
@@ -1115,7 +1404,7 @@ function modes(){
   });
   const stamp=$('#stamp');
   stamp.textContent=(failed?'3D недоступно · ':'')+'Тестовая афиша · '+mark;
-  $('#look').hidden=mode==='flat';
+  $('#look').hidden=mode==='flat';seating.sync();
   $('#status').textContent=failed?problem()+'. Афиша и выбор сеанса работают без 3D.':'';
 }
 const acoustic=()=>btn('r-sound','sound',icon('silent','mutedIcon')+icon('speaker','playingIcon')+'<span>Звук</span>','listen','role="switch" aria-checked="false" aria-label="Звук зала"');
@@ -1133,7 +1422,7 @@ const routeLink=(id,key,text,css='',attr='')=>
  '<a id="'+id+'" href="#'+key+'" data-do="'+key+'" class="'+css+'" '+attr+'>'+text+'</a>';
 function menu(){
  return '<div class="curtain"></div>'+panel('<div class="panelNav">'+btn('m-home','home',icon('arrow','back')+'В зал')+close()+'</div>'+
-  headline('Меню')+btn('menu-stage','stage',star()+'Живая сцена · Бумажное море'+icon('arrow'),'goTour')+btn('menu-tour','tour',star()+'Три звезды · Экскурсия'+icon('arrow'),'goTour')+'<nav class="sections" aria-label="Разделы">'+entries.map(([key,obj,title])=>
+  headline('Меню')+btn('menu-stage','stage',star()+'Живая сцена · Бумажное море'+icon('arrow'),'goTour')+btn('menu-seats','seats',seating.chair+'Вид из зала'+icon('arrow'),'goTour')+btn('menu-tour','tour',star()+'Три звезды · Экскурсия'+icon('arrow'),'goTour')+'<nav class="sections" aria-label="Разделы">'+entries.map(([key,obj,title])=>
     routeLink('menu-'+key,key,'<small>'+num(key)+'</small><span>'+title+'</span><em>'+obj+'</em>'+icon('next'))).join('')+
   '</nav><div class="sideModes"><div class="eyebrow">Звук и изображение</div>'+btn('m-sound','sound','<i></i>Звук зала','switch','role="switch" aria-checked="false"')+switches('m')+btn('replay','replay',icon('compass')+'Смотреть вступление','again')+'</div>'+meta(),'menu');
 }
@@ -1223,8 +1512,8 @@ function hover(key,pt){
  }
  markPin(key);
  if(s.page!=='home'){hint.hidden=true;return}
- const [,obj,title]=entries[keys.indexOf(key)];
- if(hint.dataset.key!==key){
+ const [,obj,title]=key==='seats'?['',seating.title(pt.id),'Вид из кресла']:entries[keys.indexOf(key)];
+ if(hint.dataset.key!==key||key==='seats'){
    hint.dataset.key=key;
    hint.innerHTML='<small>'+obj+'</small><b>'+title+'</b>'+icon('next');
  }
@@ -1234,6 +1523,7 @@ function hover(key,pt){
  hint.style.top=(pt.y>190?pt.y-hint.offsetHeight-25:pt.y+25)+'px';
 }
 function camera(){
+ if(s.page==='seats')return 'R'+seating.current();
  if(s.page==='stage')return 'LIVE';
  if(s.page==='tour')return tour.part().cam;
  if(s.page==='foyer')return 'F';
@@ -1723,7 +2013,7 @@ function planAir(){
  if(airFrame)cancelAnimationFrame(airFrame);
  airFrame=0;
  const remove=()=>{air.replaceChildren();delete air.dataset.pose};
- if(quiet||document.hidden||body.dataset.mode!=='live'||!view||s.page==='tour'||s.page==='stage'||s.page==='menu'||intro.phase==='playing'){remove();return}
+ if(quiet||document.hidden||body.dataset.mode!=='live'||!view||s.page==='tour'||s.page==='stage'||s.page==='seats'||s.page==='menu'||intro.phase==='playing'){remove();return}
  airFrame=requestAnimationFrame(()=>{
   airFrame=0;
   if(quiet||document.hidden||body.dataset.mode!=='live'||!view||intro.phase==='playing'){remove();return}
@@ -1761,13 +2051,19 @@ function deskData(){
  return pool.slice(start,start+3).map(a=>({id:a.id,label:day(a),time:a.time_local,selected:a.id===s.sel,locked:!!F.status(a)}));
 }
 function detailClick(hit){
+ if(hit.kind==='seat'&&!lightDesk.info().manual&&['home','explore'].includes(s.page)){
+   go('seats',s.page==='home'?$('#home-seats'):canvas,null,{chair:hit.id});return
+ }
  if(hit.kind==='shelf'&&s.page==='about')readChapter(chapters[hit.index][0]);
  if(hit.kind==='paper')document.getElementById((s.page==='family'?'family-':'date-')+hit.id)?.click();
+}
+function firstFrame(){
+ return s.page==='seats'?seating.frameTime():s.page==='stage'?showHold()?.time:undefined;
 }
 function show3d(force=false){
  if(s.page!=='menu')lastCam=camera();
  if(view&&loaded&&!flat&&!failed){
-   try{view.move(lastCam,quiet,force,s.page,deskData(),climate(),artwork())}
+   try{view.move(lastCam,quiet,force,s.page,deskData(),climate(),artwork(),firstFrame())}
    catch(e){failure(e.message)}
  }
 }
@@ -1789,19 +2085,20 @@ function pageTitle(home){
 function paint(restore=false,stay=''){
  closeReview();if(album.open)album.close();
  const home=s.page==='home';
- playbill.leave();lightDesk.end(false);tour.exit();theatre.exit();
+ playbill.leave();lightDesk.end(false);seating.leave();tour.exit();theatre.exit();
  hover(null);
  body.dataset.place=placeOf(s);
  body.dataset.page=s.page;body.dataset.cam=camera();
 
  main.hidden=!home;route.hidden=home;
  const oldTop=stay?scroller().scrollTop:0;
- route.innerHTML=home?'':s.page==='stage'?theatre.html():s.page==='tour'?tour.html():s.page==='menu'?menu():s.page==='explore'||s.page==='foyer'?explore(s.page==='foyer'):
+ route.innerHTML=home?'':s.page==='seats'?seating.html():s.page==='stage'?theatre.html():s.page==='tour'?tour.html():s.page==='menu'?menu():s.page==='explore'||s.page==='foyer'?explore(s.page==='foyer'):
   listPages.includes(s.page)?list():s.page==='talk'?talk():s.page==='family'?family():s.page==='contact'?contact():s.page==='about'?about():card();
  if(!home)route.insertAdjacentHTML('beforeend',navigatorBar(placeOf(s)));
+ if(s.page==='seats')seating.enter(showHold());
  if(s.page==='tour'){roomAudio.change();modes();tour.enter(restore)}
  else{pageTitle(home);modes();show3d();network();settle();roomAudio.change()}
- if(s.page==='stage')theatre.enter();
+ if(s.page==='stage')theatre.enter(showHold());
  if(s.page==='afisha')playbill.enter();
  if(home&&replay){
    replay=false;
@@ -1840,7 +2137,7 @@ function failure(why){
 function reveal(){
  if(!view||flat||failed)return;
  try{
-   view.move(lastCam,quiet,true,s.page,deskData(),climate(),artwork());
+   view.move(lastCam,quiet,true,s.page,deskData(),climate(),artwork(),firstFrame());
    if(intro.phase==='pending'&&s.page==='home'&&!quiet&&!document.hidden)beginIntro(false);
    else view.enable(true);
    if(!view.obs().valid)throw Error('Кадр не готов');
@@ -1863,9 +2160,9 @@ async function init(){
    const keepFrame=navigator.vendor==='Apple Computer, Inc.';
    const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'high-performance',preserveDrawingBuffer:keepFrame});
    if(!gl)throw Error('WebGL 2 недоступен');
-   const {makeView}=await import('./scene.js?v=183');
+   const {makeView}=await import('./scene.js?v=1841');
    if(flat)return;
-   view=await makeView(canvas,gl,{onPose:roomAudio.track,detailClick,onIntro,hover,settled:settle,change:(key,el)=>go(key,el),failed:failure,ready:()=>{failed='';reveal();modes()}});
+   view=await makeView(canvas,gl,{onPose:pose=>{roomAudio.track(pose);seating.track(pose)},detailClick,onIntro,hover,settled:settle,change:(key,el)=>go(key,el),failed:failure,ready:()=>{failed='';reveal();modes()}});
    timings.instances++;
    if(flat)view.enable(false);else reveal();
  }catch(e){failure(e.message)}
@@ -1894,7 +2191,7 @@ document.addEventListener('click',ev=>{
  }
  if(!el)return;
  const act=el.dataset.do;
- if(playbill.act(act,el)||lightDesk.act(act,el)||theatre.act(act,el)||tour.act(act,el))return;
+ if(seating.act(act,el)||playbill.act(act,el)||lightDesk.act(act,el)||theatre.act(act,el)||tour.act(act,el))return;
  switch(act){
    case 'permalink':location.hash=el.dataset.id;break;
    case 'book':readChapter(el.dataset.id,el);break;
@@ -1970,7 +2267,7 @@ function refresh(force=false){
   $('#announce').innerHTML=F.hero(program);
   if(['talk','family'].includes(s.page))s.sel=lead(s.page,s.sel,s.familyAge);
   if(s.directEvent)s.sel=primary(sessions.filter(q=>q.event_id===s.directEvent))||s.sel;
-  if(!initial){save();if(!['stage','tour'].includes(s.page))paint(true)}
+  if(!initial){save();if(!['stage','seats','tour'].includes(s.page))paint(true)}
 }
 refresh();
 setInterval(()=>{if(!document.hidden)refresh()},15000);

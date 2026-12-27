@@ -1387,3 +1387,139 @@ body:not([data-mode=live]) .beamTools,#main:has(#skip:not([hidden])) #home-desk,
  .billLink b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;text-wrap:pretty}
  .billLink span{max-width:29vw}
 }
+
+/* Партер */
+#home-desk .seatKey{min-height:44px;padding:0 15px;gap:7px;border-radius:26px 0 0 26px;border-right:1px solid #fff3}
+#home-desk .seatKey svg{width:20px;height:20px}
+[data-desk=on] #home-seats{display:none}
+body[data-page=seats] #space{background:#160f0c;overflow:hidden}
+body[data-page=seats] #space :is(#hall,#cover,#light,#route){height:100%;min-height:0}
+body[data-page=seats] #cover{visibility:hidden}
+body[data-page=seats] #light{background:linear-gradient(180deg,#100b09f7 0%,transparent 23%,transparent 52%,#0f090558 70%,#100c09 93%),radial-gradient(ellipse at 50% 42%,transparent 48%,#10090468 94%)}
+.boxSeats{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:100%;padding:env(safe-area-inset-top) 0 var(--safe)}
+.seatHead{display:grid;grid-template-columns:1fr auto 1fr;height:clamp(64px,9vh,95px);align-items:center;margin:0 var(--pad);border-bottom:1px solid #eccc9440;font-size:17px}
+.seatHead button:first-child{justify-self:start}
+.seatHead button:last-child{justify-self:end}
+.seatHead h2{font-size:clamp(25px,2.4vw,36px);line-height:1;letter-spacing:-.03em;padding-bottom:5px}
+.seatWindow{position:relative}
+#seat-print{position:absolute;width:100%;height:100%;object-fit:contain;inset:0}
+#seat-caption{position:absolute;left:50%;transform:translateX(-50%);bottom:8px;max-width:740px;width:max-content;width:min(720px,94%);text-align:center;font-size:clamp(14px,1.28vw,19px);line-height:1.4;background:#100b09e8;color:var(--ivory);padding:10px 18px;border-radius:8px;max-height:90%;overflow:auto;pointer-events:auto}
+.seatBottom{font-size:16px;background:linear-gradient(transparent,#120d0af2 55%)}
+.seatActions{display:flex;align-items:center;justify-content:center;gap:10px;padding-block:10px clamp(14px,3.8vh,38px)}
+.seatActions button{height:50px;border-radius:29px;padding-inline:22px;gap:9px}
+.seatActions .seatPlay{background:var(--gold);color:#2c1a0d}
+.seatActions .seatPlay:hover{background:#ffe5bd;color:#271609}
+.seatActions .seatVoice{background:#1b1411da;border:1px solid #ebd0af91}
+.seatActions .seatVoice[aria-pressed=true]{color:var(--gold);border-color:currentColor}
+.seatRail{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;border-top:1px solid #eccc944f;margin-inline:var(--pad);padding:clamp(10px,2.5vh,32px) 0 clamp(16px,3vh,36px)}
+.seatPlan{justify-self:start;gap:16px;text-align:left}
+.planSign{width:76px;height:46px;color:var(--gold)}
+.seatPlan small,.seatInfo span{display:flex;font-weight:400;font-size:14px;color:#dacbb9;gap:4px;align-items:center;margin-top:3px}
+.seatPlan small{color:var(--gold)}
+.seatPlan:disabled small{display:none}
+.seatPresets{display:flex;align-items:center;gap:6px}
+.seatPreset{position:relative;display:grid;gap:4px;justify-items:center;min-width:clamp(108px,10.4vw,180px);height:64px;align-content:center;border-radius:12px}
+.seatPreset small{font-size:12px;text-transform:uppercase;letter-spacing:.11em;color:#d6bb92}
+.seatPreset[aria-pressed=true]{background:#eccc9416;box-shadow:inset 0 0 0 1px #eccc94a8;color:#ffe4b2}
+.seatPreset:not([aria-pressed=true]):hover{background:#ffffff0b}
+.seatInfo{justify-self:end;text-align:right}
+.seatInfo b{color:#f9e9ce;font-weight:400}
+#seat-map{pointer-events:auto;color:#fdf4e9;background:linear-gradient(170deg,#362016,#1b1412 70%);border:1px solid #dfb98570;border-radius:22px;box-shadow:0 28px 120px #000b;padding:24px 30px 22px;width:min(586px,96vw);max-width:96vw;max-height:94dvh;overflow:auto;overscroll-behavior:contain}
+#seat-map::backdrop{background:#0e0806b8;backdrop-filter:blur(7px)}
+.seatMapHead{display:flex;align-items:center;justify-content:space-between}
+#seat-map h2{font-size:32px}
+#seat-map p{font-size:15px;color:#e3d2c1}
+#map-return{width:44px}
+.seatArch{border-top:2px solid #efc390b3;border-radius:50% 50% 0 0;width:85%;padding-block:7px;letter-spacing:.19em;text-transform:uppercase;text-align:center;margin:21px auto 6px;font-size:12px;color:var(--gold);background:linear-gradient(180deg,#eabd7518,transparent)}
+.seatRow{display:grid;grid-template-columns:repeat(5,1fr) min(7vw,40px) repeat(5,1fr);align-items:center;text-align:center;font-size:14px;color:var(--gold)}
+.seatDot{margin:auto;width:100%;border-radius:8px;height:46px}
+.seatDot svg{width:76%;max-width:32px;height:80%;color:#e09478;stroke-width:1.35;fill:#9d3e2e}
+.seatDot:not(:disabled):hover svg,.seatDot[aria-pressed=true] svg{color:#ffdc93;fill:#ffd58b}
+.seatDot:disabled svg{fill:#4a3e39;color:#776b62}
+.seatLegend{display:flex;gap:24px;justify-content:center;font-size:14px;margin:12px auto 20px}
+.seatLegend span:before{content:'';display:inline-block;width:10px;height:10px;border-radius:50%;background:#ffcf80;margin-right:8px}
+.seatLegend span+span:before{background:#72665e}
+#seat-map .seatDemo{font-size:13px;border-top:1px solid #fff3;padding-top:13px;text-align:center}
+@media(max-width:980px){
+ .seatBottom{font-size:15px}
+ .planSign{width:54px}
+ .seatPlan{gap:9px}
+ .seatPreset{min-width:95px}
+ .seatInfo span{font-size:13px}
+}
+@media(max-width:810px){
+ .seatHead{font-size:14px;height:64px;margin:0 16px}
+ .seatHead button{gap:6px}
+ .seatHead h2{font-size:23px}
+ .seatRail{display:flex;flex-wrap:wrap;justify-content:center;margin-inline:12px;padding:7px 0 12px;gap:9px}
+ .seatPresets{order:-1;width:100%;gap:3px}
+ .seatPreset{min-width:0;flex:1;height:52px;font-size:14px;gap:2px}
+ .seatPreset small{font-size:11px}
+ .seatPlan{font-size:14px;margin-right:auto}
+ .seatPlan small{font-size:12px;margin:0}
+ .seatInfo{font-size:13px}
+ .seatInfo span{font-size:12px;display:block;max-width:125px;line-height:1.15;margin:0}
+ .seatInfo b{display:none}
+ .seatActions{gap:7px;padding:5px 0 16px}
+ .seatActions button{font-size:14px;height:46px;padding-inline:15px;gap:6px}
+ #seat-map{padding:14px}
+ #seat-map h2{font-size:26px}
+ .seatRow{height:42px}
+ .seatDot{min-height:42px;height:42px}
+ #seat-map p{font-size:14px}
+ #home-desk .seatKey{padding:0 11px}
+}
+@media(max-width:470px){
+ .seatHead h2{font-size:20px}
+ .seatHead button{gap:4px;font-size:13px}
+ #seat-caption{font-size:13px;line-height:1.29;padding:8px 10px}
+ .seatActions button{padding-inline:11px}
+ .seatInfo span{max-width:107px}
+}
+@media(max-width:355px){
+ .seatPlan{font-size:13px;gap:5px}.planSign{width:41px}
+ .seatHead button svg{display:none}
+ .seatHead{margin-inline:10px}
+ #seat-map{padding:10px}
+ .seatDot svg{width:94%}
+}
+@media(max-height:680px) and (orientation:portrait){
+ #home-desk .seatKey span{display:none}
+ .seatHead{height:50px}
+ .seatRail{padding:4px 0;gap:4px}
+ .seatActions{padding:5px 0 10px}
+}
+@media(max-height:540px) and (orientation:landscape){
+ .seatHead{height:47px;font-size:14px}
+ .seatHead h2{font-size:21px}
+ .seatBottom{position:relative}
+ .seatActions{position:absolute;right:13px;bottom:calc(100% + 10px);flex-direction:column;gap:6px;padding:0}
+ .seatActions button{width:46px;height:46px;font-size:0;gap:0;padding:0}
+ .seatActions button svg{height:19px;width:19px}
+ .seatRail{display:flex;flex-wrap:nowrap;justify-content:space-between;gap:6px;padding:5px 0 6px;margin:0 12px}
+ .seatPresets{width:min(50%,400px);order:0}
+ .seatPreset{min-width:0;flex:1;font-size:12px;height:48px;gap:2px}
+ .seatPlan{font-size:13px;margin:0}
+ .seatInfo{display:block;width:120px}
+ .seatInfo b,.planSign{display:none}
+ .seatInfo span{display:block;font-size:12px}
+ #seat-caption{font-size:13px;max-width:70%}
+}
+@media(max-height:540px) and (max-width:660px) and (orientation:landscape){
+ .seatInfo{display:none}.seatPresets{width:70%}
+ .seatActions{right:7px}
+}
+.seatDot:focus-visible{outline-offset:-2px;outline-width:2px}
+.seatDot[aria-pressed=true]:focus-visible{outline-color:#ecc49182}
+@media(min-height:541px) and (max-width:440px){.seatRow,.seatDot{height:44px}}
+@media(max-height:540px) and (orientation:landscape){
+ #seat-map{padding:10px 24px}
+ .seatMapHead h2{font-size:21px!important}
+ .seatMapHead+p{display:none}
+ .seatArch{margin-top:0;padding:4px 0}
+ .seatRow,.seatDot{height:34px;min-height:34px}
+ .seatLegend{margin:8px 0}
+ #seat-map .seatDemo{padding-top:7px}
+}
+.seatHead button{min-width:44px}
+@media(min-height:541px) and (max-width:355px){.seatHead button:first-child{justify-content:flex-start}}

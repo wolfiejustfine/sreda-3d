@@ -26,7 +26,7 @@ export function palette(){
   map.wrapS=map.wrapT=T.RepeatWrapping;
   map.minFilter=map.magFilter=T.LinearFilter;
   map.needsUpdate=true;
-  const uniforms={focusLamp:{value:new T.Vector4(0,0,0,0)},lampGel:{value:new T.Vector3(1,.70,.32)},screenKind:{value:0},tint:{value:new T.Vector3(108,159,218)},topic:{value:0},travel:{value:0},mood:{value:new T.Vector3()},cue:{value:1},grain:{value:map},show:{value:0},forest:{value:map},closeUp:{value:0}};
+  const uniforms={chairGlow:{value:-1},focusLamp:{value:new T.Vector4(0,0,0,0)},lampGel:{value:new T.Vector3(1,.70,.32)},screenKind:{value:0},tint:{value:new T.Vector3(108,159,218)},topic:{value:0},travel:{value:0},mood:{value:new T.Vector3()},cue:{value:1},grain:{value:map},show:{value:0},forest:{value:map},closeUp:{value:0}};
   const vertexShader=`
   attribute vec4 surface;
   varying vec3 pos,n;
@@ -57,7 +57,7 @@ export function palette(){
   const geometry=`
   attribute vec4 baked;
   attribute float kind;
-  varying float weave;
+  varying float weave,heat;uniform float chairGlow;
     varying vec2 badge;
   varying vec3 pos,n;
   varying vec2 tex;
@@ -65,9 +65,9 @@ export function palette(){
   void main(){
     vec4 p=vec4(position,1.);
     vec3 local=normal;
-    weave=0.;badge=vec2(4.);
+    heat=0.;weave=0.;badge=vec2(4.);
     #ifdef USE_INSTANCING
-        p=instanceMatrix*p;
+        p=instanceMatrix*p;heat=abs(float(gl_InstanceID)-chairGlow)<.25?1.:0.;
         badge=vec2(position.x,position.y-.777);
         weave=fract(sin(dot(instanceMatrix[3].xz,vec2(7.21,21.02)))*154.61)-.5;
         local=mat3(instanceMatrix)*local;
@@ -81,7 +81,7 @@ export function palette(){
   }`;
   const fragmentShader=functions+`
     uniform sampler2D atlas;
-    varying float weave;
+    varying float weave,heat;uniform float chairGlow;
     varying vec2 badge;
     float band(float q,float width){return 1.-smoothstep(width*.33,width,abs(q));}
     float rosette(vec2 p){
@@ -333,6 +333,7 @@ export function palette(){
         C*=.96+.12*banding;
         C+=vec3(21.,10.,4.)*bell(x*1.1)*bell((z-11.45)*.7);
       }
+      if(heat>.5)C+=vec3(117.,68.,22.)*(.25+.49*pow(max(0.,1.-abs(dot(N,V))),1.6)+.46*max(0.,N.y));
       if(focusLamp.w>0.)C=255.*strike(C/255.,P,abs(T-6.)<.48?1.31:.93);
       C+=rnd*3.25;
       gl_FragColor=vec4(clamp(C/255.,0.,1.),1.);

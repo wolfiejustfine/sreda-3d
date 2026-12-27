@@ -1,6 +1,6 @@
 import * as T from './vendor/three.js';
-import {palette,followShader} from './materials.js?v=183';
-import {build} from './hall.js?v=183';
+import {palette,followShader} from './materials.js?v=184';
+import {build} from './hall.js?v=184';
 
 // Shift the optical axis into the portion of the image left free by the text.
 // In order: eye Y, Z, focal length in CSS px, principal point X/Y, film,
@@ -99,6 +99,20 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
   Object.assign(stats,{profile,software,particles:budget.air,auto:profile!==preset,lite});
   const materials=palette(), assets=await build(scene,materials,lite);
   const {mic,deck,projection,lobby}=assets;
+  // R0…R49 are instanced chairs, in the same order in both GLBs.
+  // Read the seat axis from the model. The backrest lies behind the eyes.
+  const inside = k => /^R\d+$/.test(k);
+  const listener=new T.Vector3(), chairMatrix=new T.Matrix4();
+  let seatTime=5.8;
+  function seated(k){
+    assets.parts.chair.getMatrixAt(Number(k.slice(1)),chairMatrix);
+    const {x,y,z}=listener.set(0,1.307,-.27).applyMatrix4(chairMatrix);
+    const box=document.querySelector('.seatWindow')?.getBoundingClientRect();
+    const high=box?.height||height*.65,top=box?.top||0;
+    const d=Math.hypot(x,z+.30), yaw=Math.atan2(x,z+.30);
+    const f=Math.min(width*.875,high*1.275, d*width/4.15);
+    return [y,z,f,width*.5,top+high*.485+(1.92-y)*f/d,0,0,yaw,x];
+  }
   // Only allocate the table stationery on the first visit. Reuse its textures.
   const cards=[];
   let layoutKey='',currentRows=[];
@@ -273,6 +287,18 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
     }catch(e){fail(e)}
   }
   const highlights=scene.getObjectByName('highlights');
+  function fromSeat(t,playing){
+    if(selectedRoute!=='seats'||!active||lost)return;
+    seatTime=t;
+    if(running)return;
+    try{
+      if(playing&&sync&&gl.clientWaitSync(sync,0,0)===gl.TIMEOUT_EXPIRED)return;
+      cancelDetail();release();
+      scale(playing?Math.min(quality,Math.sqrt((software?167000:Math.max(budget.flight,480000))/(width*height))):quality);
+      draw(destination());
+      if(playing){sync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush()}
+    }catch(e){fail(e)}
+  }
   function perform(seconds,moving){
     if(selectedRoute!=='stage'||!active||lost)return;
     try{
@@ -298,19 +324,21 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
     camera.fov=360/Math.PI*Math.atan(height/(2*f));
     camera.setViewOffset(width,height,width/2-cx,height/2-cy,width,height);
     camera.updateMatrixWorld(true);
-    assets.select(yaw!==0);
+    assets.select(Math.abs(yaw)>1.65);
     // Only the establishing view contains seats. Let the conversation
     // finish as the stage light comes up, with no idle animation loop.
-    assets.seats.mesh.visible=z>8.3&&yaw===0&&aim==='K1';
+    const seatedView=selectedRoute==='seats';
+    assets.seats.mesh.visible=(z>8.3&&yaw===0&&aim==='K1')||(seatedView&&z>4.65);
+    assets.seats.curtain.value=seatedView?seatTime:-1;
     const gaze=Math.max(0,Math.min(1,(light-.11)/.83));
     assets.seats.turn.value=1-gaze*gaze*(3-2*gaze);
     cards.forEach((card,i)=>{card.visible=!!currentRows[i]&&yaw!==0&&aim==='F5'});
-    const playing=selectedRoute==='stage';
+    const playing=selectedRoute==='stage'||(seatedView&&seatTime>=0);
     const useLamp=focus&&(playing||selectedRoute==='home')&&curtainIntro===1&&!running;
     if(useLamp&&!lamp)lamp=followspot(scene,lite,materials,canvas);
     lampInfo=lamp?.(useLamp?focus:null,playing,state,renderer.getPixelRatio())||null;
     if((playing||curtainIntro<1)&&!rig)rig=paperTheatre(scene,lite,materials);
-    performanceState=rig?.(playing,playhead,curtainIntro,lampInfo)||null;
+    performanceState=rig?.(playing,seatedView?seatTime:playhead,curtainIntro,lampInfo,seatedView)||null;
     mic.visible=!playing;
     if(highlights)highlights.visible=!playing;
     mic.position.x=film*3.98;mic.position.z=-film*1.24;
@@ -337,7 +365,7 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
     const u=ease(t),v=ease(Math.min(1,t*1.08));
     const q=b.map((value,i)=>a[i]+(value-a[i])*u);
     const bell=16*t*t*(1-t)*(1-t);
-    const lobbyShot=a[7]!==0;
+    const lobbyShot=Math.abs(a[7])>1.65;
     const dx=b[8]-a[8],dz=b[1]-a[1],metres=Math.hypot(dx,dz);
     const bend=Math.min(1,metres/2.5)*bell;
     // In the foyer, step back from furniture while following the line of
@@ -349,6 +377,11 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
       q[8]+=.124*bend;
     }
     q[0]+=bend*(lobbyShot?.062:.052);
+    // Stand before crossing a row. Do not glide through the two visitors.
+    if(!lobbyShot&&(inside(aim)||flight?.from.startsWith('R'))){
+      q[0]+=bell*Math.min(.70,metres*.31);
+      q[8]-=.124*bend;
+    }
     q[2]=Math.exp(Math.log(a[2])*(1-u)+Math.log(b[2])*u)*(1-.038*bend);
     q[3]=a[3]+(b[3]-a[3])*v;
     q[4]=a[4]+(b[4]-a[4])*v;
@@ -443,6 +476,7 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
     stop();power.fromArray(moods[lighting]);draw(destination());settled();
   }
   function destination(){
+    if(inside(aim))return seated(aim);
     const a=pose(aim,width,height,panel,selectedRoute);
     if(selectedRoute==='stage'){
       // Track the paper boat, keeping the back of the stage in the frame.
@@ -453,7 +487,7 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
     }
     return a;
   }
-  function move(next,quiet=false,instant=false,route='home',rows=currentRows,mood=lighting,art=plate){
+  function move(next,quiet=false,instant=false,route='home',rows=currentRows,mood=lighting,art=plate,firstFrame){
     const refresh=plate?.key!==art?.key;
     const topic=art?.topic||0;
     const changed=tableSetup(next==='F5'?rows:[])||refresh||materials.uniforms.topic.value!==topic;
@@ -465,9 +499,12 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
     lighting=mood;
     const origin=power.clone(),target=new T.Vector3(...moods[mood]);
     const prev=selectedRoute,last=aim;
+    materials.uniforms.chairGlow.value=-1;
+    if(prev!==route&&route==='seats')seatTime=firstFrame??5.8;
+    if(prev==='seats'&&route!=='seats')instant=true;
     if(prev!==route){focus=null;lampInfo=null;materials.uniforms.focusLamp.value.w=0}
     if(prev==='stage'||route==='stage')instant=true;
-    if(prev!=='stage'&&route==='stage')playhead=0;
+    if(prev!=='stage'&&route==='stage')playhead=firstFrame??0;
     selectedRoute=route;reduce=quiet;
     if(opening){finishIntro(false);instant=true}
     aim=next;
@@ -483,7 +520,7 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
     const wasMoving=running;
     stop(false);
     canvas.style.cursor='';hover(null);
-    const cross=!!current&&Boolean(current[7])!==inFoyer(aim);
+    const cross=!!current&&(Math.abs(current[7])>1.65)!==inFoyer(aim);
     // A cut at the threshold keeps the spectator out of the wall and avoids a 180° spin.
     const cut=last===aim&&!wasMoving&&!cross;
     if(!current||instant||quiet||cut&&!different||need(aim)&&inFoyer(aim)||document.hidden){
@@ -557,6 +594,15 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
     if(!active||lost||running||pending||(!['home','explore','foyer','about','family'].includes(selectedRoute)&&!(selectedRoute==='card'&&aim==='F5')))return;
     rc.setFromCamera(new T.Vector2(x/width*2-1,1-y/height*2),camera);
     if(inSeat())return null;
+    // Raycast the actual upholstered geometry only in the seating area.
+    if(aim==='K1'&&y>project([0,.98,3.8]).y-8){
+      const chair=rc.intersectObject(assets.parts.chair,false)[0];
+      if(chair){
+        const id=chair.instanceId;
+        if(id===11||id===13)return null;
+        return {kind:'seat',id};
+      }
+    }
     if(aim==='F5'){
       const hit=rc.intersectObjects(cards.filter(card=>card.visible),false)[0];
       return hit?{kind:'paper',id:hit.object.name}:null;
@@ -581,12 +627,22 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
     }
     return hit?{key:hit.object.name,kind:'mesh',distance:hit.distance}:null;
   }
+  function warmChair(id=-1){
+    const glow=materials.uniforms.chairGlow;
+    if(glow.value===id)return;
+    glow.value=id;
+    if(!running&&!opening&&active&&!lost&&current){
+      try{draw(current)}catch(err){fail(err)}
+    }
+  }
   function pointer(e){
     const r=canvas.getBoundingClientRect();
     const result=ray(e.clientX-r.left,e.clientY-r.top);
     if(e.type==='pointermove'){
       canvas.style.cursor=result?'pointer':'default';
-      if(e.pointerType!=='touch'&&!opening&&result?.key)hover(result?.key,result&&project(targets[result.key]));
+      warmChair(result?.kind==='seat'&&e.pointerType!=='touch'&&document.body.dataset.desk!=='on'?result.id:-1);
+      if(e.pointerType!=='touch'&&!opening&&result?.kind==='seat')hover('seats',{x:e.clientX-r.left,y:e.clientY-r.top,id:result.id});
+      else if(e.pointerType!=='touch'&&!opening&&result?.key)hover(result?.key,result&&project(targets[result.key]));
       else if(!result)hover(null);
       return;
     }
@@ -596,7 +652,7 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
     }
   }
   canvas.addEventListener('pointermove',pointer);
-  canvas.addEventListener('pointerleave',()=>hover(null));
+  canvas.addEventListener('pointerleave',()=>{warmChair();hover(null)});
   canvas.addEventListener('click',pointer);
   canvas.addEventListener('webglcontextlost',e=>{
     e.preventDefault();lost=true;fail(Error('Контекст WebGL потерян'));
@@ -622,7 +678,7 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
     resize();return false;
   }
   if(lost)throw Error('Контекст недоступен');
-  return {move,enable,resize,perform,directLight,lightBounds,obs,ray,project,startIntro,finishIntro,finishMove};
+  return {move,enable,resize,perform,fromSeat,directLight,lightBounds,obs,ray,project,startIntro,finishIntro,finishMove};
 }
 
 
@@ -698,7 +754,7 @@ function paperTheatre(scene,lite,materials){
    const m=mesh(root,grid,shader(velvet,clothVertex,{hand:{value:side}}));
    m.frustumCulled=false;return m;
  });
- let set=null,poseSet=null;
+ let set=null,poseSet=null,wings=null;
  function scenery(){
    set=new T.Group();root.add(set);
    // Cardstock flats are assembled once. Every moving unit is one batch
@@ -755,7 +811,7 @@ function paperTheatre(scene,lite,materials){
    }
    const brass=0xffce73, ivory=0xfff0cc, midnight=0x202c42,red=0xe45139;
    // Backcloth, radiating foil printing, sunset and pinpricks of light.
-   mesh(set,new T.PlaneGeometry(6.34,4.5),shader(`
+   const sky=mesh(set,new T.PlaneGeometry(6.34,4.5),shader(`
     void main(){
       vec2 p=v*vec2(6.34,4.5)-vec2(3.17,0.);
       float y=smoothstep(.15,.98,v.y);
@@ -776,6 +832,22 @@ function paperTheatre(scene,lite,materials){
       if(focusLamp.w>0.)c=strike(c,vec3(p.x,p.y+.52,-1.62),.82);
       gl_FragColor=vec4(c,1.);
     }`),0,2.77,-1.62);
+   // The paper cyclorama returns along both sides of the stage. Its
+   // folds are visible from oblique seats, outside the centre framing.
+   function extend(){
+     wings=new T.Group();set.add(wings);
+     for(const side of [-1,1]){
+       const g=new T.PlaneGeometry(2.18,4.5);
+       const {position,uv}=g.attributes;
+       for(let i=0;i<position.count;i++){
+         const k=uv.getX(i);
+         position.setXYZ(i,side*(3.165+.058*k),position.getY(i),2.18*k);
+         uv.setX(i,.5+side*(.5+k*2.18/6.34));
+       }
+       mesh(wings,g,sky.material,0,2.77,-1.62);
+     }
+   }
+   set.userData.extend=extend;
    const clouds=[1,-1,1,-1].map((s,i)=>batch(({disc,box})=>{
       const c=[0xffb769,0xc56552,0xffcb89,0xe68c64][i];
       for(const [x,r] of [[-.36,.09],[-.18,.19],[.04,.26],[.31,.17],[.48,.08]])disc(x,r*.19,r,c);
@@ -950,7 +1022,7 @@ function paperTheatre(scene,lite,materials){
      });
    };
  }
- return function update(active,t,intro,light){
+ return function update(active,t,intro,light,fromChair){
     follow=light;
     root.visible=active||intro<1;
     if(!root.visible)return null;
@@ -960,6 +1032,8 @@ function paperTheatre(scene,lite,materials){
     travel.value=active?Math.min(1,Math.max(0,(t-.39)/2.69)):ramp(.07,.96,intro);
     house.value=active?0:1;
     if(set)set.visible=active;
+    if(active&&fromChair&&!wings)set.userData.extend();
+    if(wings)wings.visible=!!fromChair;
     if(active)poseSet(t);
     return {time:clock.value,curtain:travel.value,night:night.value,show:active};
  };
