@@ -23,6 +23,12 @@ function pose(name,w,h,panel,route='home'){
  const mid=col/2,cy=(top+base)/2,span=base-top;
  if(inFoyer(name)){
    const [[x,y,z],[tx,ty,tz],v,u]=foyerViews[name];
+   if(phone&&name==='F5'&&(route==='family'||route==='card')){
+     // Bring the front edge of the table into reach without occluding navigation.
+     const tx=3.43,tz=10.772,ty=1.635,d=Math.hypot(tx-x,tz-z);
+     const f=Math.min(span/1.20,(col-117)/1.92)*d;
+     return [y,z,f,mid,cy+(ty-y)*f/d,0,0,Math.PI+Math.atan2(tx-x,tz-z),x];
+   }
    const dist=Math.hypot(tx-x,tz-z), yaw=Math.PI+Math.atan2(tx-x,tz-z);
    const f=Math.min(span/v*(phone?1.06:1),col*(phone?.66:.87)/u)*dist;
    return [y,z,f,mid,cy+(ty-y)*f/dist,0,0,yaw,x];
@@ -39,7 +45,7 @@ function pose(name,w,h,panel,route='home'){
  const f=Math.min(col*(phone?.81:1.055),span*1.85,h*.985);
  return [eye,6.04,f,mid,cy+(2.55-eye)*f/7.73,1,0,0,0];
 }
-export async function makeView(canvas,{change,failed,ready,onIntro,settled,hover}){
+export async function makeView(canvas,{detailClick,change,failed,ready,onIntro,settled,hover}){
   let lost=false,error=null;
   const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'high-performance'});
   if(!gl)throw Error('WebGL 2 недоступен');
@@ -53,6 +59,42 @@ export async function makeView(canvas,{change,failed,ready,onIntro,settled,hover
   const lite=innerWidth<=760 || !!navigator.connection?.saveData;
   const materials=palette(), assets=await build(scene,materials,lite);
   const {mic,deck,projection,lobby}=assets;
+  // Only allocate the table stationery on the first visit. Reuse its textures.
+  const cards=[];
+  let layoutKey='',currentRows=[];
+  function tableSetup(rows){
+    const signature=JSON.stringify(rows);
+    if(signature===layoutKey)return false;
+    layoutKey=signature;currentRows=rows;
+    while(cards.length<rows.length){
+      const paper=document.createElement('canvas');
+      paper.width=512;paper.height=320;
+      const map=new T.CanvasTexture(paper);
+      map.colorSpace=T.SRGBColorSpace;
+      const card=new T.Mesh(new T.PlaneGeometry(.438,.274),new T.MeshBasicMaterial({map}));
+      card.rotation.set(-.25,Math.PI+.10,0,'YXZ');
+      cards.push(card);scene.add(card);
+    }
+    for(const [i,card] of cards.entries()){
+      const q=rows[i];card.visible=!!q;
+      if(!q)continue;
+      card.name=q.id;
+      card.position.set(3.43+((rows.length-1)/2-i)*.504,1.437,10.772);
+      const map=card.material.map,ctx=map.image.getContext('2d');
+      ctx.fillStyle=q.selected?'#8f3727':'#f4dfb7';ctx.fillRect(0,0,512,320);
+      ctx.strokeStyle=q.selected?'#e7b876':'#af8554';ctx.lineWidth=7;
+      ctx.strokeRect(13,13,486,294);
+      ctx.fillStyle=q.selected?'#fff3d4':'#40261c';ctx.textAlign='center';
+      ctx.font='bold 80px Arial, sans-serif';ctx.fillText(q.label,256,115,447);
+      ctx.font='bold 115px Arial, sans-serif';ctx.fillText(q.locked?'—':q.time,256,254,416);
+      map.needsUpdate=true;
+    }
+    return true;
+  }
+  // A single key and a single interpolation timeline, shared with the camera.
+  const moods={neutral:[0,0,0],cinema:[1,0,0],talk:[0,1,0],family:[0,0,1]};
+  let lighting='neutral';
+  const power=materials.uniforms.mood.value;
   let winter=null;
   assets.state.winter='idle';
   function filmTexture(){
@@ -116,7 +158,9 @@ export async function makeView(canvas,{change,failed,ready,onIntro,settled,hover
   function probe(){
     return Object.fromEntries(Object.entries(targets).map(([k,v])=>[k,project(v)]));
   }
-  const obs=()=>({...stats,frames,aim,running:running||!!pending,models:assets.state,active,lost,valid,width,height,quality,refining:refineTimer!==null,actualRatio:renderer.getPixelRatio(),cue:materials.uniforms.cue.value,
+  const obs=()=>({...stats,frames,aim,lighting,levels:power.toArray(),running:running||!!pending,models:assets.state,active,lost,valid,width,height,quality,refining:refineTimer!==null,actualRatio:renderer.getPixelRatio(),cue:materials.uniforms.cue.value,
+    cards:cards.filter(o=>o.visible).map(o=>({id:o.name,...project(o.position.toArray())})),
+    shelves:aim==='F4'?[0,1,2,3,4].map(i=>project([-3.51,2.434-i*.403,11.115])):[],
     position:camera.position.toArray(), focal:current?.[2], projection:current?.[5],pose:current,goal:width?destination():null,pending,objects:probe(),
     render:{calls:renderer.info.render.calls,triangles:renderer.info.render.triangles},
     geometry:renderer.info.memory.geometries, textures:renderer.info.memory.textures});
@@ -141,6 +185,7 @@ export async function makeView(canvas,{change,failed,ready,onIntro,settled,hover
     camera.setViewOffset(width,height,width/2-cx,height/2-cy,width,height);
     camera.updateMatrixWorld(true);
     assets.select(yaw!==0);
+    cards.forEach((card,i)=>{card.visible=!!currentRows[i]&&yaw!==0&&aim==='F5'});
     mic.position.x=film*3.98;mic.position.z=-film*1.24;
     materials.uniforms.show.value=assets.state.winter==='ready'?film:0;
     materials.uniforms.closeUp.value=close;
@@ -231,10 +276,14 @@ export async function makeView(canvas,{change,failed,ready,onIntro,settled,hover
   }
   function finishMove(){
     if(!active||lost||!running)return;
-    stop();draw(destination());settled();
+    stop();power.fromArray(moods[lighting]);draw(destination());settled();
   }
   function destination(){return pose(aim,width,height,panel,selectedRoute)}
-  function move(next,quiet=false,instant=false,route='home'){
+  function move(next,quiet=false,instant=false,route='home',rows=currentRows,mood=lighting){
+    const changed=tableSetup(next==='F5'?rows:[]);
+    const different=mood!==lighting;
+    lighting=mood;
+    const origin=power.clone(),target=new T.Vector3(...moods[mood]);
     const prev=selectedRoute,last=aim;
     selectedRoute=route;reduce=quiet;
     if(opening){finishIntro(false);instant=true}
@@ -243,19 +292,21 @@ export async function makeView(canvas,{change,failed,ready,onIntro,settled,hover
     if(pending&&pending!==aim)waitFor(null);
     if(need(aim))ensure(aim);
     const dest=destination();
-    if(last===aim&&prev===route&&!instant&&(!quiet||!running)&&current&&materials.uniforms.cue.value===1)return;
+    if(!changed&&!different&&last===aim&&prev===route&&!instant&&(!quiet||!running)&&current&&materials.uniforms.cue.value===1)return;
     const wasMoving=running;
     stop(false);
     canvas.style.cursor='';hover(null);
     const cross=inFoyer(last)!==inFoyer(aim)||current&&Boolean(current[7])!==inFoyer(aim);
     // A cut at the threshold keeps the spectator out of the wall and avoids a 180° spin.
-    if(!current||instant||quiet||last===aim||cross||need(aim)&&inFoyer(aim)||document.hidden){
+    const cut=cross||last===aim;
+    if(!current||instant||quiet||cut&&!different||need(aim)&&inFoyer(aim)||document.hidden){
+      power.copy(target);
       scale(quality);
       draw(dest);settled();return;
     }
-    const start=current.slice(),fromLight=materials.uniforms.cue.value;
+    const start=cut?dest.slice():current.slice(),fromLight=materials.uniforms.cue.value;
     const travel=Math.hypot(start[8]-dest[8],start[1]-dest[1],start[0]-dest[0]);
-    const duration=Math.round(Math.min(wasMoving?405:625,355+travel*32));
+    const duration=cut?460:Math.round(Math.min(wasMoving?405:625,355+travel*32));
     const record=flight={from:last,to:aim,dt:[],duration,interrupted:false,start,end:dest};
     if(stats.runs.length>=50)stats.runs.shift();stats.runs.push(record);
     let begun;
@@ -277,6 +328,7 @@ export async function makeView(canvas,{change,failed,ready,onIntro,settled,hover
         record.prev=now;
         const t=Math.min((now-begun)/duration,1),k=t*t*(3-2*t);
         if(t===1&&!software)scale(quality);
+        power.lerpVectors(origin,target,k);
         draw(t===1?dest:dest.map((value,i)=>start[i]+(value-start[i])*k),fromLight+(1-fromLight)*k);
         if(t<1){
           sync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();
@@ -291,8 +343,20 @@ export async function makeView(canvas,{change,failed,ready,onIntro,settled,hover
     stop();measure();move(aim,reduce,true,selectedRoute);
   }
   function ray(x,y){
-    if(!active||lost||running||pending||!['home','explore','foyer'].includes(selectedRoute))return;
+    if(!active||lost||running||pending||(!['home','explore','foyer','about','family'].includes(selectedRoute)&&!(selectedRoute==='card'&&aim==='F5')))return;
     rc.setFromCamera(new T.Vector2(x/width*2-1,1-y/height*2),camera);
+    if(aim==='F5'){
+      const hit=rc.intersectObjects(cards.filter(card=>card.visible),false)[0];
+      return hit?{kind:'paper',id:hit.object.name}:null;
+    }
+    if(selectedRoute==='about'){
+      const hit=rc.intersectObjects(lobby,false)[0];
+      if(hit?.object.name!=='about')return;
+      // The bookcase in both GLBs has a 403 mm shelf pitch, top row first.
+      const {x:wx,y:wy,z:wz}=hit.point, index=Math.round((2.434-wy)/.403);
+      if(Math.abs(wx+3.51)<.64&&wz<11.38&&index>=0&&index<5)return {kind:'shelf',index};
+      return;
+    }
     const hall=aim==='K1';
     const hit=rc.intersectObjects(hall?pickables:lobby,false)[0];
     if(hall){
@@ -310,12 +374,13 @@ export async function makeView(canvas,{change,failed,ready,onIntro,settled,hover
     const result=ray(e.clientX-r.left,e.clientY-r.top);
     if(e.type==='pointermove'){
       canvas.style.cursor=result?'pointer':'default';
-      if(e.pointerType!=='touch'&&!opening)hover(result?.key,result&&project(targets[result.key]));
+      if(e.pointerType!=='touch'&&!opening&&result?.key)hover(result?.key,result&&project(targets[result.key]));
+      else if(!result)hover(null);
       return;
     }
     if(result){
       stats.lastHit={...result,x:e.clientX-r.left,y:e.clientY-r.top,pointer:e.pointerType};
-      change(result.key,canvas);
+      if(result.key)change(result.key,canvas);else detailClick(result);
     }
   }
   canvas.addEventListener('pointermove',pointer);
@@ -329,11 +394,12 @@ export async function makeView(canvas,{change,failed,ready,onIntro,settled,hover
   });
   window.addEventListener('resize',resize);
   function enable(on,intro=false){
+    power.fromArray(moods[lighting]);
     active=on&&!lost;
     if(!active){ waitFor(null);stop();return false; }
     if(intro){measure();if(startIntro())return true;}
     resize();return false;
   }
   if(lost)throw Error('Контекст недоступен');
-  return {move,enable,resize,obs,ray,startIntro,finishIntro,finishMove};
+  return {move,enable,resize,obs,ray,project,startIntro,finishIntro,finishMove};
 }

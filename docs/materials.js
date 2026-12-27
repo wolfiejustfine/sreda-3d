@@ -8,7 +8,7 @@ export function palette(){
   map.wrapS=map.wrapT=T.RepeatWrapping;
   map.minFilter=map.magFilter=T.LinearFilter;
   map.needsUpdate=true;
-  const uniforms={cue:{value:1},grain:{value:map},show:{value:0},forest:{value:map},closeUp:{value:0}};
+  const uniforms={mood:{value:new T.Vector3()},cue:{value:1},grain:{value:map},show:{value:0},forest:{value:map},closeUp:{value:0}};
   const vertexShader=`
   attribute vec4 surface;
   varying vec3 pos,n;
@@ -23,6 +23,7 @@ export function palette(){
   const functions=`
     uniform sampler2D grain,forest;
     uniform float show,closeUp,cue;
+    uniform vec3 mood; // screen spill, microphone key, work lamp
     varying vec3 pos,n;varying vec2 tex;varying vec4 style;
     float sq(float x){return x*x;}
     float bell(float v){return exp(-v*v);}
@@ -126,6 +127,49 @@ export function palette(){
       }else if(abs(T-1.)<.45&&z<2.){
         C+=key*27.*bell(x*.53)*bell((z-.92)*1.79)*cue;
       }
+      // Light from the matte screen. It reaches the proscenium, boards and
+      // chair backs with a wide falloff, picking up colour from the projection.
+      if(mood.x>.001&&z<8.){
+        float spill=bell(max(0.,X-2.37)*1.17)*bell((y-2.40)*.47)*bell((z+1.6)*.28);
+        float white=bell(x*.33)*bell((y-2.72)*.67);
+        vec3 sky=vec3(108.,159.,218.);
+        if(abs(T-6.)<.48&&y>=.89&&y<4.22){
+          C=mix(C,C*(.87+.18*white)*vec3(.959,1.,1.039)+sky*(.027+.058*white),mood.x);
+        }else{
+          float front=clamp(.27-.33*N.z+.4*N.y,.14,.97);
+          vec3 echo=texture2D(forest,vec2(.5+clamp(x*.069,-.241,.241),.506)).rgb;
+          vec3 bounced=mix(sky,echo*vec3(181.,190.,216.),.26);
+          float source=bell((y-1.6)*.76)*bell(z*.67);
+          C=mix(C,C*vec3(.67,.75,.91)+bounced*(.29*spill+.074*source)*front+sky*.043*rim,mood.x);
+        }
+      }
+      if(mood.y>.001&&z<7.){
+        vec3 L=normalize(vec3(1.7,3.8,.42)-P);
+        float edge=pow(1.-abs(dot(N,V)),2.);
+        float core=bell(x*5.2)*bell((y-2.067)*4.3)*bell(z*5.8);
+        float shine=pow(max(0.,dot(N,normalize(L+V))),22.);
+        float focus=bell((x+.08)*1.28)*bell((y-1.95)*1.41);
+        vec3 C2=C*vec3(.61,.55,.49)+vec3(7.,4.,4.)+vec3(42.,22.,7.)*focus;
+        if(abs(z)<.22&&X<.21&&y>1.55){
+          C2=C*vec3(1.04,.957,.815)+vec3(255.,174.,94.)*(.44*shine+.153*edge)*core;
+          C2+=vec3(48.,71.,89.)*edge*max(0.,-N.x);
+        }
+        C=mix(C,C2,mood.y);
+      }
+      if(mood.z>.001&&z>9.){
+        // A pool on the worktop, and transmitted amber through folded paper.
+        vec3 toLamp=vec3(3.958,2.095,11.431)-P;
+        float fall=bell((x-3.52)*1.16)*bell((y-1.54)*1.32)*bell((z-11.16)*1.51);
+        float lamp=bell(length(toLamp)*2.65);
+        float side=.3+.7*max(0.,dot(N,normalize(toLamp)));
+        float paper=step(10.82,z)*step(z,11.81)*step(1.305,y)*step(y,2.37)*step(2.69,x)*step(x,3.9);
+        float fibre=gr(P.xy*vec2(276.,710.))*.075+gr((P.xz+P.yy)*137.)*.092;
+        float softness=.53+.40*fall+.33*lamp;
+        vec3 lit=C*(softness*vec3(1.042,.985,.91)+vec3(fibre*paper));
+        lit+=vec3(114.,62.,19.)*fall*(side*.66+.215*rim+.071);
+        lit+=vec3(48.,22.,6.)*lamp+vec3(9.,6.,5.);
+        C=mix(C,lit,mood.z);
+      }
       C+=rnd*4.;
       gl_FragColor=vec4(clamp(C/255.,0.,1.),1.);
     }`;
@@ -138,17 +182,28 @@ export function palette(){
         float h=pos.y-.48;
         float t=clamp(h/5.,0.,1.);
         float axis=h*mix(.816,.40,closeUp)-.475*bell((h-1.3)*.65)+.27*(1.-cue);
-        float d=(pos.x-axis)/(1.61-t*1.04);
+        axis=mix(axis,.45*(h-1.57),mood.y);
+        float d=(pos.x-axis)/mix(1.61-t*1.04,.52-.29*t,mood.y);
         float g=bell(d*1.23)*(.76+.12*bell(d*3.))+.18*bell(d*.58);
         float dust=.93+.10*gr(pos.xy*4.)+.10*gr(pos.xy*23.)+.073*gr(vec2(d*28.,h*.7))+.13*gr(gl_FragCoord.xy*.79);
         vec2 st=pos.xy*36.+vec2(.42,.91)*cue;
         float fleck=smoothstep(.967,1.,noise2(floor(st)+.5))*bell(length(fract(st)-.5)*5.);
         float scatter=.74+.35*bell((h-1.84)*.89);
         c=vec3(1.,.768,.55)*g*(dust+fleck*.9*(1.-closeUp))*(72.+75.*t)*smoothstep(-.075,.73,h)*(1.-show)*scatter*(.15+.85*cue);
+        // The beam stays behind the grille, so its silhouette remains crisp.
+        c*=mix(vec3(1.),vec3(.88,.775,.652)*(.59+.53*bell(d*1.82)),mood.y);
+        float halo=bell(pos.x*3.4)*bell((pos.y-2.14)*3.75);
+        c+=mood.y*vec3(53.,32.,13.)*halo;
+        float reach=bell(max(abs(pos.x)-2.54,0.)*1.71)*bell(max(abs(pos.y-2.58)-1.21,0.)*2.07);
+        float spread=clamp((4.78-pos.y)*.25,0.,1.);
+        float shaft=bell((pos.x-.08)/(.52+spread*3.26));
+        float fans=1.+.11*gr(vec2(pos.x/(spread+.45)*24.,1.));
+        c+=mood.x*show*vec3(130.,185.,242.)*reach*(.061+.124*shaft*fans)*smoothstep(.59,1.58,pos.y);
       }else if(style.a<1.5){
         vec2 v=(tex-.5)*2.;
         float r=length(v);
         c*=bell(2.4*r)*.44+bell(4.4*r)*.48+bell(9.*r)*.58;
+        c*=1.-.41*mood.x-.45*mood.y+mood.z*(pos.x>3.1?.23:-.52);
       }else if(style.a>2.5){
         vec2 v=(tex-vec2(.586,.537))*2.;
         float glint=.69+.31*bell((cue-.8)*14.);

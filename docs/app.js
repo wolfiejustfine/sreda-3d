@@ -9,8 +9,8 @@ const shows=predicate=>available().filter(a=>predicate(event(a)));
 const lectures=()=>shows(e=>e.genre==='Лекция');
 const families=()=>shows(e=>e.family);
 const primary=rows=>F.feature(rows)?.id||'';
-const lead=(page,prev='')=>{
- const choices=page==='talk'?lectures():families();
+const lead=(page,prev='',age='')=>{
+ const choices=page==='talk'?lectures():families().filter(q=>!age||event(q).age_min<=Number(age));
  return page==='family'&&choices.some(a=>a.id===prev)?prev:primary(choices);
 };
 const mark=F.stamp(program.meta.as_of);
@@ -29,7 +29,111 @@ const entries=[
 const listPages=['afisha','cinema','lectures','times'];
 const root=$('#space'), body=document.body, route=$('#route'), main=$('#main'), canvas=$('#hall');
 const motionPref=matchMedia('(prefers-reduced-motion: reduce)');
-let quiet=motionPref.matches,flat=false,failed='',view=null,loaded=false,busy=false;
+// The audio graph is created only inside a gesture. Cached audio is independent of route data.
+const pref={
+ get(key){try{return localStorage.getItem('sreda.'+key)==='1'}catch{return false}},
+ set(key,value){try{localStorage.setItem('sreda.'+key,value?'1':'0')}catch{}}
+};
+const roomAudio=(()=>{
+ const sources={hall:'assets/hall.wav',seat:'assets/seat.wav',projector:'assets/projector.wav',paper:'assets/paper.wav'};
+ const Context=window.AudioContext||window.webkitAudioContext;
+ const cache=new Map();
+ let ctx=null,on=!!Context&&pref.get('sound'),intent=0,live=null,timer=0,last='',queued='',occurrences=0,failures=0;
+ let entitled=false,previous='';
+ const report=()=>({on,ready:entitled,context:ctx?.state||'idle',current:live?.key||'',queued,starts:occurrences,failures,loaded:[...cache.keys()]});
+ function sync(){
+  for(const el of $$('[data-do=sound]')){
+   el.disabled=!Context;
+   el.setAttribute('aria-checked',String(on));
+   el.title=!Context?'Звук недоступен в этом браузере':on?'Выключить звук':'Включить звук';
+  }
+  body.dataset.sound=on?'on':'off';
+ }
+ function stop(now=false){
+  clearTimeout(timer);intent++;queued='';
+  if(live){
+   const {node,gain}=live;live=null;
+   const t=ctx.currentTime;
+   gain.gain.cancelScheduledValues(t);
+   gain.gain.setTargetAtTime(0,t,.004);
+   node.stop(now?t:t+.024);
+   if(now){node.disconnect();gain.disconnect()}
+  }
+ }
+ function block(message){
+  stop(true);on=false;entitled=false;failures++;
+  pref.set('sound',false);sync();
+  $('#sound-message').textContent=message;
+ }
+ function unlock(){
+  if(!on||document.hidden||!Context)return;
+  try{
+   if(!ctx)ctx=new Context();
+   if(ctx.state!=='running')ctx.resume().catch(()=>{if(on&&!document.hidden)block('Разрешите звук в браузере и включите его снова.')});
+   entitled=true;
+  }catch{block('Браузер не разрешил воспроизведение звука.')}
+ }
+ function buffer(key){
+  if(!cache.has(key)){
+   const promise=fetch(sources[key],{credentials:'omit'}).then(r=>{
+    if(!r.ok)throw Error('audio');return r.arrayBuffer();
+   }).then(data=>ctx.decodeAudioData(data)).catch(e=>{cache.delete(key);throw e});
+   cache.set(key,promise);
+  }
+  return cache.get(key);
+ }
+ function play(key,delay=125){
+  stop();
+  if(!on||!entitled||!key||document.hidden||!ctx)return;
+  const stamp=intent;queued=key;
+  timer=setTimeout(async()=>{
+   try{
+    const b=await buffer(key);
+    if(stamp!==intent||!on||document.hidden||!entitled)return;
+    const gain=ctx.createGain(),node=ctx.createBufferSource();
+    node.buffer=b;node.connect(gain);gain.connect(ctx.destination);
+    const t=ctx.currentTime;
+    gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(key==='hall'?.64:.93,t+.018);
+    node.onended=()=>{node.disconnect();gain.disconnect();if(live?.node===node)live=null};
+    live={node,gain,key};queued='';node.start();occurrences++;
+   }catch{if(stamp===intent)block('Не удалось воспроизвести звук. Зал доступен без звука.')}
+  },delay);
+ }
+ function cue(){
+  if(s.page==='menu')return '';
+  return ({cinema:'projector',talk:'seat',family:'paper'})[climate()]||'hall';
+ }
+ function change(){
+  const key=cue(),id=s.page+'-'+key;
+  if(id===last)return;
+  last=id;
+  if(!key){stop();return}
+  // Opening the menu, going back to the same object or changing a date never replays a cue.
+  if(previous!==key)play(key);
+  previous=key;
+ }
+ function toggle(){
+  on=!on;pref.set('sound',on);sync();
+  $('#sound-message').textContent=on?'Звук включён':'Звук выключен';
+  if(on){unlock();play(cue()||'hall',35)}
+  else pause();
+ }
+ function pause(){
+  stop(true);entitled=false;
+  if(ctx&&ctx.state!=='closed')ctx.suspend().catch(()=>{});
+ }
+ function gesture(e){
+  if(!e.isTrusted||!on||e.target.closest?.('[data-do=sound]'))return;
+  if(!entitled||ctx?.state!=='running')unlock();
+ }
+ document.addEventListener('click',gesture,true);
+ document.addEventListener('keydown',e=>{if(['Enter',' ','Escape','ArrowLeft','ArrowRight'].includes(e.key))gesture(e)},true);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
+ window.addEventListener('pagehide',pause);
+ return {sync,report,toggle,change,stop};
+})();
+let manualQuiet=pref.get('still');
+let quiet=motionPref.matches||manualQuiet,flat=pref.get('flat'),failed='',view=null,loaded=false,busy=false;
 const skip=$('#skip');
 let replay=false;
 const intro={phase:'off',progress:0,frames:0,starts:0,ms:0};
@@ -52,24 +156,28 @@ function endIntro(reason,snap=true){
  const focused=document.activeElement===skip;
  intro.phase=reason;
  if(view)view.finishIntro(snap);
+ planAir();
  introControl();
  if(focused&&s.page==='home')$('#start').focus({preventScroll:true});
 }
 function beginIntro(repeat){
- intro.phase='playing';intro.progress=0;intro.frames=0;intro.starts++;
+ intro.phase='playing';planAir();intro.progress=0;intro.frames=0;intro.starts++;
  skip.style.setProperty('--t','0');introControl();
  if(!(repeat?view.startIntro():view.enable(true,true)))endIntro('off',false);
 }
 const timings={afisha:null,first3d:null,instances:0};
-const diagnostic=()=>({...timings,intro:{...intro},mode:body.dataset.mode,page:s.page,place:placeOf(s),date:s.sel,error:failed,quiet,scene:view?.obs()});
+const diagnostic=()=>({...timings,sound:roomAudio.report(),lighting:climate(),intro:{...intro},mode:body.dataset.mode,page:s.page,place:placeOf(s),date:s.sel,error:failed,quiet,scene:view?.obs()});
 Object.defineProperty(window,'sredaStatus',{value:diagnostic});
 const keys=entries.map(([key])=>key);
-const linkTo=state=>state.page==='card'?(state.directEvent?'#event/'+state.directEvent:'#session/'+state.sel):state.page==='times'?'#tickets':'#'+state.page;
-const base={page:'home',place:'',day:'',genre:'',sel:'',focus:'',scroll:0,outer:0,depth:0,previous:'',sreda:7,version,age:'',calendar:false,month:'',directEvent:''};
+const linkTo=state=>state.page==='about'&&state.book!=='mission'?'#about/'+state.book:state.page==='card'?(state.directEvent?'#event/'+state.directEvent:'#session/'+state.sel):state.page==='times'?'#tickets':'#'+state.page;
+const base={page:'home',place:'',day:'',genre:'',sel:'',focus:'',scroll:0,outer:0,depth:0,previous:'',sreda:9,book:'mission',slide:0,familyAge:'',version,age:'',calendar:false,month:'',directEvent:''};
 const placeOf=state=>state.place||({times:'tickets',lectures:'talk'}[state.page])||
-  (keys.includes(state.page)?state.page:state.page==='card'?(event(byId(state.sel)).genre==='Лекция'?'talk':'cinema'):'');
+  (keys.includes(state.page)?state.page:state.page==='card'?(event(byId(state.sel)).family?'family':event(byId(state.sel)).genre==='Лекция'?'talk':'cinema'):'');
 function fromURL(){
-  const fragment=location.hash.slice(1);
+  const raw=location.hash.slice(1);
+  const fragment=raw==='contacts'||raw==='road'?'contact':raw==='kids'?'family':raw;
+  const book=fragment.match(/^about\/(history|gallery|partners|documents)$/)?.[1];
+  if(book)return {...base,page:'about',book};
   const id=fragment.match(/^session\/(S\d{2,8})$/)?.[1];
   const eid=fragment.match(/^event\/(E\d{2,8})$/)?.[1];
   if(eid){
@@ -81,15 +189,15 @@ function fromURL(){
     [...keys,'times','lectures','menu','explore','foyer'].includes(fragment)?fragment:'home';
   return {...base,page,sel:['talk','family'].includes(page)?lead(page):'',startHome:page==='home'};
 }
-const owns=entry=>entry?.sreda===7&&entry.version===version&&location.hash===linkTo(entry);
+const owns=entry=>entry?.sreda===9&&entry.version===version&&location.hash===linkTo(entry);
 const restored=owns(history.state);
 let s=restored?{...history.state}:fromURL();
 // The fragment is sufficient for direct entry. History adds focus, filters and scroll.
-if(!history.state&&!location.hash&&!quiet&&s.page==='home'&&!document.hidden){
+if(!history.state&&!location.hash&&!flat&&!quiet&&s.page==='home'&&!document.hidden){
  let first=true;
  try{
-  first=sessionStorage.getItem('sreda-intro-v7')!=='seen';
-  sessionStorage.setItem('sreda-intro-v7','seen');
+  first=sessionStorage.getItem('sreda-intro-v9')!=='seen';
+  sessionStorage.setItem('sreda-intro-v9','seen');
  }catch{}
  if(first)intro.phase='pending';
 }
@@ -119,12 +227,13 @@ function go(page,el,sel,extras={}){
   const stepping=el?.classList.contains('step');
   s={...s,page,directEvent:'',place:'',focus:'',scroll:0,outer:0,previous:old,depth:s.depth+1,homeFocus,...extras};
   if(sel)s.sel=sel;
-  if(page==='talk'||page==='family')s.sel=lead(page,s.sel);
+  if(page==='about')s.book='mission';
+  if(page==='talk'||page==='family')s.sel=lead(page,s.sel,s.familyAge);
   if(page==='tickets'){
     s.place='tickets';
     s.page=s.sel?'card':'times';
   }
-  if(listPages.includes(s.page)){s.day=s.genre=s.age=s.month='';s.calendar=false}
+  if(listPages.includes(s.page)){s.day=s.genre=s.age=s.month='';s.calendar=false;if(extras.age)s.age=extras.age}
   history.pushState(s,'',linkTo(s));
   paint(false,stepping?el.id:'');
 }
@@ -145,7 +254,7 @@ function restore(entry){
     // Keep a selected showing on return, but never mix dates for unrelated events.
     if(!['talk','family','card'].includes(s.page)||(s.page==='family'&&isFamily(was.sel)))s.sel=was.sel;
   }
-  if(['talk','family'].includes(s.page))s.sel=lead(s.page,s.sel);
+  if(['talk','family'].includes(s.page))s.sel=lead(s.page,s.sel,s.familyAge);
   if(s.directEvent)s.sel=primary(sessions.filter(q=>q.event_id===s.directEvent))||s.sel;
   save();paint(true);
 }
@@ -176,9 +285,12 @@ function problem(){
 function modes(){
   introControl();
   const mode=flat||failed?'flat':loaded?'live':'loading';
-  body.dataset.mode=mode;
+  body.dataset.mode=mode;body.dataset.motion=quiet?"still":"live";
+  roomAudio.sync();stillFrame();planAir();
  if(mode!=='live')hover(null);
+  if(mode!=='live'&&$('.shelfTags,.doorTag'))$('.shelfTags,.doorTag').hidden=true;
   $$('.switch').forEach(el=>{
+    if(el.dataset.do==='sound')return;
     const f=el.dataset.do==='flat';
     el.setAttribute('aria-checked',String(f?mode==='flat':quiet));
     el.disabled=f?!!failed:motionPref.matches;
@@ -189,7 +301,8 @@ function modes(){
   $('#look').hidden=mode==='flat';
   $('#status').textContent=failed?problem()+'. Афиша и выбор сеанса работают без 3D.':'';
 }
-const top=(right='contact')=>'<div class="topbar">'+btn('to-hall','home',icon('arrow','back')+'В зал')+
+const acoustic=()=>btn('r-sound','sound',icon('silent','mutedIcon')+icon('speaker','playingIcon')+'<span>Звук</span>','listen','role="switch" aria-checked="false" aria-label="Звук зала"');
+const top=(right='contact')=>'<div class="topbar">'+btn('to-hall','home',icon('arrow','back')+'В зал')+acoustic()+
   (right==='contact'?btn('to-contact','contact',icon('pin')+'Как добраться','wide'):
    btn('to-poster','poster',icon('calendar')+'К афише'))+btn('open-menu','menu',icon('bars')+'<span>Меню</span>','barMenu','aria-label="Меню"')+'</div>';
 const close=()=>btn('close','back',icon('cross'),'close','aria-label="Закрыть"');
@@ -205,7 +318,7 @@ function menu(){
  return '<div class="curtain"></div>'+panel('<div class="panelNav">'+btn('m-home','home',icon('arrow','back')+'В зал')+close()+'</div>'+
   headline('Меню')+'<nav class="sections" aria-label="Разделы">'+entries.map(([key,obj,title])=>
     routeLink('menu-'+key,key,'<small>'+num(key)+'</small><span>'+title+'</span><em>'+obj+'</em>'+icon('next'))).join('')+
-  '</nav><div class="sideModes"><div class="eyebrow">Отображение</div>'+switches('m')+btn('replay','replay',icon('compass')+'Смотреть вступление','again')+'</div>'+meta(),'menu');
+  '</nav><div class="sideModes"><div class="eyebrow">Звук и изображение</div>'+btn('m-sound','sound','<i></i>Звук зала','switch','role="switch" aria-checked="false"')+switches('m')+btn('replay','replay',icon('compass')+'Смотреть вступление','again')+'</div>'+meta(),'menu');
 }
 function explore(foyer){
  const pin=([key,obj,title])=>routeLink('point-'+key,key,'<span class="number">'+num(key)+'</span><span class="pinText"><span>'+obj+'</span><b>'+title+'</b></span>'+icon('next'),'marker p-'+key,'aria-label="'+obj+' · '+title+'"');
@@ -233,7 +346,29 @@ function markPin(key){
   if(key)body.dataset.hover=key;else delete body.dataset.hover;
   for(const item of $$('.marker,#leaders g'))item.classList.toggle('hot',!!key&&(item.dataset.do||item.dataset.key)===key)
 }
+function positionDetails(){
+ const group=$('.shelfTags,.doorTag');
+ if(!group)return;
+ group.hidden=true;
+ if(!view||body.dataset.mode!=='live')return;
+ const scene=view.obs();
+ if(scene.running||scene.aim!==camera()||!scene.models.foyer)return;
+ if(s.page==='about'){
+  const tags=$$('.shelfTag');
+  if(innerWidth<=760||innerHeight<495)return;
+  tags.forEach((el,i)=>{
+   const pt=view.project([-3.95,2.434-i*.403,11.10]);
+   el.style.left=Math.min(pt.x+44,innerWidth-$('.panel').offsetWidth-165)+'px';
+   el.style.top=pt.y+'px';
+  });
+ }else{
+  const pt=view.project([1.52,1.959,13.16]);
+  group.style.left=pt.x+'px';group.style.top=pt.y+'px';
+ }
+ group.hidden=false;
+}
 function planPins(){
+ if(s.page==='about'||s.page==='contact'){positionDetails();return}
  if(pinFrame||!['explore','foyer'].includes(s.page))return;
  pinFrame=requestAnimationFrame(()=>{
   pinFrame=0;
@@ -287,6 +422,7 @@ const warning=q=>repeated(q)?'В Timepad потребуется повторно
 const review=$('#review');
 const closeReview=()=>{if(review.open)review.close()};
 function showReview(){
+ roomAudio.stop();
  const q=byId(s.sel);
  if(!q||F.status(q)){refresh(true);return}
  const free=q.participation==='free_registration';
@@ -401,42 +537,224 @@ function talk(){
  '<dl>'+(e.speaker?'<dt>Ведущая</dt><dd>'+safe(e.speaker)+'</dd>':'')+'<dt>Участие</dt><dd>'+sign(a)+'</dd></dl>'+
  '<div class="talkAct"><strong>'+date(a)+'</strong>'+choose(a.id)+'</div>'+btn('all-lectures','lectures','Все лекции'+icon('arrow'),'textLink')+meta(),'talk');
 }
-function family(){
- const a=byId(s.sel);
- if(!a||!isFamily(a.id))return top('poster')+panel(backline()+blank('Семейная программа обновляется')+meta(),'family');
- const e=event(a);
- const choices=[...new Set(families().map(q=>q.event_id))].map(id=>families().find(q=>q.event_id===id)).filter(q=>q.event_id!==e.id);
- return top('poster')+panel(backline()+'<div class="eyebrow">'+star()+'Детям</div>'+headline(safe(e.title))+
- '<div class="facts"><b>'+safe(e.caption||e.genre)+'</b> <i></i> '+e.age_min+'+ <i></i> '+duration(e)+'</div><p class="familyTime"><b>'+date(a)+'</b> · '+a.date_local.slice(0,4)+'</p>'+
- '<img class="studio" src="assets/studio.webp" alt="Бумажная звезда на столе мастерской">'+ticket(a)+btn('other','card','Другие сеансы'+icon('arrow'),'pill ghost full','data-id="'+a.id+'"')+
- (choices.length?'<h3 class="moreFamily">Ещё для семьи</h3>'+choices.map(q=>btn('family-'+q.id,'family-date','<strong>'+safe(event(q).title)+'</strong><span>'+date(q)+' · '+event(q).age_min+'+</span>','suggest','data-id="'+q.id+'"')).join(''):'')+foot(),'family');
-}
+const links=JSON.parse($('#centre').textContent);
 const address='Анапа, улица Ленина, 3';
-function contact(){
- return top('poster')+panel(backline()+'<div class="eyebrow">Контакты</div>'+headline('Как добраться')+
- '<div class="plaque">'+icon('pin')+'Анапа<strong>улица Ленина, 3</strong></div>'+
- '<h3>Где вход</h3><p>Со стороны ресторана «Луи Пастер». Этот ориентир указан в Timepad.</p>'+
- '<h3>Перед визитом</h3><p>Позвоните, чтобы уточнить путь до двери и возможность пройти без ступеней.</p>'+
- '<a id="call" class="pill olive full" href="tel:+79166504726">'+icon('phone')+'+7 (916) 650-47-26</a>'+
- btn('copy','copy','Скопировать адрес','pill ghost full')+'<p class="feedback" aria-live="polite"></p>'+meta(),'contact');
+const chapters=[
+ ['mission','Миссия'],['history','История'],['gallery','Галерея'],['partners','Партнёры'],['documents','Документы']
+];
+const portraits=[
+ ['assets/centre-1.jpg','Зал перед показом'],
+ ['assets/centre-2.jpg','Зимняя проекция'],
+ ['assets/centre-3.jpg','Микрофон в луче света'],
+ ['assets/centre-4.jpg','Бумажная звезда в мастерской'],
+ ['assets/centre-5.jpg','Вход из фойе']
+];
+function outside(name,text,css='serviceLink',id=''){
+ const href=links[name],external=href.startsWith('https:');
+ return '<a '+(id?'id="'+id+'" ':'')+'class="'+css+'" href="'+safe(href)+'" '+
+  (external?'target="_blank" rel="noopener noreferrer"':'')+'>'+text+(external?icon('external'):'')+'</a>';
+}
+const docs=()=>'<nav aria-label="Документы центра" class="docLinks">'+outside('rules','Правила посещения')+
+ outside('privacy','Политика конфиденциальности')+outside('terms','Пользовательское соглашение')+'</nav>';
+const album=$('#album');
+function picture(index){
+ s.slide=(index+portraits.length)%portraits.length;
+ const [src,title]=portraits[s.slide];
+ $('#large-photo').src=src;$('#large-photo').alt=title;
+ $('#album-caption').innerHTML='<small>'+(s.slide+1)+' / '+portraits.length+'</small>'+title;
+ $$('.print').forEach((el,i)=>el.setAttribute('aria-current',String(i===s.slide)));
+ save();
+}
+function enlarge(i){
+ roomAudio.stop();
+ picture(i);album.showModal();
+}
+$('#leave-album').onclick=()=>album.close();
+album.addEventListener('click',ev=>{
+ if(ev.target===album)album.close();
+});
+let swipe;
+album.addEventListener('touchstart',ev=>{swipe=ev.touches.length===1?ev.touches[0]:null},{passive:true});
+album.addEventListener('touchend',ev=>{
+ if(!swipe||ev.touches.length||ev.changedTouches.length!==1)return;
+ const t=ev.changedTouches[0],dx=t.clientX-swipe.clientX,dy=t.clientY-swipe.clientY;
+ swipe=null;
+ if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy)*1.5)picture(s.slide-Math.sign(dx));
+},{passive:true});
+const shot=i=>btn('shot-'+i,'zoom','<img src="'+portraits[i][0]+'" alt="'+portraits[i][1]+'"><span>0'+(i+1)+'</span>',
+ 'print','data-id="'+i+'" aria-haspopup="dialog" aria-current="'+(s.slide===i)+'" aria-label="Увеличить. '+portraits[i][1]+'"');
+function chapter(){
+ switch(s.book){
+  case 'history':
+   return '<h3>Как начиналась «Среда»</h3><p>Команда центра задумала в Анапе место, куда можно прийти на спектакль или лекцию и задержаться ради разговора с другими зрителями.</p>'+
+    '<div class="chronicle"><div><b>5 января 2027</b><p>Январская афиша начинается с «Щелкунчика». На экране — балет Дрезденской оперы.</p></div>'+
+    '<div><b>17 января 2027</b><p>На праздничное открытие запланированы знакомство с программой центра, показ «Июльского дождя» и обсуждение фильма.</p></div></div>'+
+    '<small class="sourceLabel">По программе центра от '+mark+'</small>'+outside('afisha','Афиша на сайте центра');
+  case 'gallery':
+   return '<h3>Галерея</h3><div class="albumGrid">'+portraits.map((_,i)=>shot(i)).join('')+'</div>'+
+    '<p class="finePrint">Выберите снимок, чтобы рассмотреть его целиком. Здесь показана 3D-концепция интерьера. Фотографии центра доступны на его сайте.</p>'+outside('about','Фотогалерея на сайте центра');
+  case 'partners':
+   return '<h3>Сотрудничество</h3><p>Хотите провести в «Среде» лекцию, творческую встречу или показ? Опишите идею, для кого она и какой формат вы предлагаете.</p>'+
+    outside('contacts','Контакты центра '+icon('arrow'),'pill olive full','write-project')+
+    '<h3>При поддержке</h3><ul class="credits"><li>Отель «Анапа Океан»</li><li>LaVeranda</li><li>«Мацони»</li><li>ASIA рядом</li><li>5-HT club serotonin</li></ul>'+
+    '<h3>Партнёры</h3><p>Арт-резиденция «Маскага»</p>'+outside('site','Сайт культурного центра');
+  case 'documents':
+   return '<h3>Перед посещением</h3><p>В центре просят приходить за 15–20 минут до начала, учитывать возрастную маркировку и присматривать за детьми.</p>'+docs()+
+    '<p class="finePrint">Документы откроются на сайте центра в новой вкладке.</p>';
+  default:
+   return '<h3>Миссия</h3><p class="introCopy">«Среда» собирает в Анапе людей, которым хочется вместе смотреть, слушать и обсуждать искусство.</p>'+
+    '<p>Здесь можно увидеть балет на большом экране, послушать лекцию о живописи или прийти всей семьёй на мюзикл. А после показа остаться и поговорить о том, что задело каждого.</p>'+
+    '<p class="byline">Руководитель центра · <b>Ольга Иевлева</b></p>'+
+    btn('to-gallery','book','<span class="contactSheet">'+portraits.slice(0,3).map(([src])=>'<img alt="" src="'+src+'">').join('')+'</span><span>Зал в деталях<small>5 видов</small></span>'+icon('arrow'),'albumLink','data-id="gallery"')+
+    btn('go-calendar','afisha',icon('calendar')+'Афиша','pill olive full');
+ }
+}
+function bookControl([key,title],i,pin=false){
+ return btn((pin?'shelf-':'book-')+key,'book',(pin?'<small>0'+(i+1)+'</small>':'')+title,pin?'shelfTag':'bookTab',
+  'data-id="'+key+'" aria-controls="spread" aria-pressed="'+(s.book===key)+'"');
 }
 function about(){
- return top('poster')+panel(backline()+'<div class="eyebrow">Анапа</div>'+headline('О центре')+
- '<p class="lead">В «Среде» можно увидеть спектакль на большом экране, посмотреть кино и обсудить искусство на встрече с лектором.</p>'+
- '<h3>Галерея</h3><p>Здесь появятся фотографии зала и мастерской после согласования с центром. Сейчас зал показан таким, каким мы его представили.</p>'+
- '<h3>Партнёры</h3><p>Список организаций и ссылки опубликуем после подтверждения центра.</p>'+
- btn('go-calendar','afisha',icon('calendar')+'Афиша','pill olive full')+foot(),'about');
+ return top('poster')+'<div class="shelfTags" hidden>'+chapters.map((item,i)=>bookControl(item,i,true)).join('')+'</div>'+
+  panel(backline()+'<div class="eyebrow">Культурный центр · Анапа</div>'+headline('О центре')+
+  '<nav class="bookIndex" aria-label="Разделы о центре">'+chapters.map((item,i)=>bookControl(item,i)).join('')+'</nav>'+
+  '<section id="spread" aria-live="polite">'+chapter()+'</section>'+foot(),'about');
 }
+function readChapter(key,focus){
+ if(s.page!=='about'||!chapters.some(item=>item[0]===key))return;
+ s.book=key;
+ $('#spread').innerHTML=chapter();
+ $$('.bookTab,.shelfTag').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.id===key)));
+ scroller().scrollTop=0;root.scrollTop=0;
+ const target=focus?.isConnected?focus:document.getElementById('book-'+key);
+ target?.focus({preventScroll:true});remember(target);
+}
+const ageBands={'0':'0–5 лет','6':'6–11 лет','12':'12–15 лет','16':'16–17 лет'};
+function family(){
+ const a=byId(s.sel),eligible=families().filter(q=>!s.familyAge||event(q).age_min<=Number(s.familyAge));
+ const head=backline()+'<div class="familyLine"><div class="eyebrow">'+star()+'Детям</div>'+
+  '<select id="child-age" aria-label="Возраст ребёнка"><option value="">Все возрасты</option>'+
+  Object.entries(ageBands).map(([v,title])=>'<option value="'+v+'" '+(v===s.familyAge?'selected':'')+'>'+title+'</option>').join('')+'</select></div>';
+ const more='<div class="extraFamily"><h3>Вместе с детьми</h3><p>Посмотреть спектакль, обсудить героев с ребёнком и вместе придумать свой финал. В «Среде» поощряют любопытство и дают возможность пробовать и ошибаться.</p>'+
+  outside('kids','Детская галерея центра')+outside('rules','Правила посещения')+'</div>'+foot();
+ if(!a||!eligible.includes(a)){
+  const limited=families().length&&s.familyAge;
+  return top('poster')+panel(head+headline('Семейная программа')+
+   '<p role="status">'+(limited?'Для этого возраста в семейной подборке пока нет сеансов. В общей афише можно посмотреть другие события с подходящей маркировкой.':'Ближайшие семейные встречи пока не объявлены.')+'</p>'+
+   btn('by-age','by-age',limited?'Афиша по возрасту':'Вся афиша','pill olive full')+
+   btn('ask','contact','Спросить в центре','pill ghost full')+more,'family');
+ }
+ const e=event(a),times=eligible.filter(q=>q.event_id===a.event_id);
+ const choices=[...new Set(eligible.map(q=>q.event_id))].filter(id=>id!==e.id).map(id=>eligible.find(q=>q.event_id===id));
+ const dates=times.map(q=>btn('family-'+q.id,'family-date','<span>'+day(q)+'</span><strong>'+q.time_local+'</strong>'+
+   (F.status(q)?'<small>'+F.status(q)+'</small>':''),'sessionSlip','aria-pressed="'+(a===q)+'" data-id="'+q.id+'"')).join('');
+ return top('poster')+panel(head+headline(safe(e.title))+
+  '<div class="facts"><b>'+safe(e.caption||e.genre)+'</b> <i></i> '+e.age_min+'+ <i></i> '+duration(e)+'</div><p class="kidDesc">'+safe(e.description)+'</p>'+
+  '<div class="month"><b>'+period(times)+'</b><span>Время Анапы</span></div><div class="sessionList" role="group" aria-label="Выберите время">'+dates+'</div>'+
+  '<p class="adultInfo">За детьми должен присматривать взрослый. Нужен ли ему отдельный билет, уточните в центре.</p>'+
+  ticket(a)+btn('other','card','Карточка показа'+icon('arrow'),'pill ghost full','data-id="'+a.id+'"')+
+  (choices.length?'<h3 class="moreFamily">Ещё для семьи</h3>'+choices.map(q=>btn('family-'+q.id,'family-date','<strong>'+safe(event(q).title)+'</strong><span>'+date(q)+' · '+event(q).age_min+'+</span>','suggest','data-id="'+q.id+'"')).join(''):'')+more,'family');
+}
+function contact(){
+ return top('poster')+'<div class="doorTag" hidden>'+outside('route',icon('pin')+'Ленина, 3','doorLink','map-door')+'</div>'+
+  panel(backline()+'<div class="eyebrow">Контакты</div>'+headline('Как добраться')+
+  '<div class="destination"><div class="eyebrow">'+icon('pin')+'Анапа</div><strong>улица Ленина, 3</strong>'+
+  '<p>Вход со стороны ресторана «Луи Пастер».</p>'+outside('route','Построить маршрут','pill full','map-route')+
+  '<div class="routeTools"><span>Яндекс Карты</span>'+btn('copy','copy','Скопировать адрес')+'</div><div class="feedback" aria-live="polite"></div></div>'+
+  '<div class="visitHours"><b>Ежедневно</b><span>10:00 — 22:00</span></div><p class="finePrint">Приходите за 15–20 минут до начала. Если нужен вход без ступеней, уточните путь в центре.</p>'+
+  '<nav class="reach" aria-label="Связаться с центром">'+outside('contacts',icon('phone')+'Связаться с центром','phoneLink','call')+
+  '<div class="socials">'+outside('vk','ВКонтакте')+outside('telegram','Telegram')+'</div></nav>'+
+  '<h3>Письма о событиях</h3><p>Подписаться на новости можно в разделе контактов на сайте центра.</p>'+
+  outside('subscribe','Перейти к форме подписки','pill ghost full','subscribe')+
+  '<h3>Документы</h3>'+docs()+meta(),'contact');
+}
+// Reduced mode uses locally rendered, date-free views. There are no GLB requests on a saved flat visit.
+const stills={
+ ST:['assets/still-stage.jpg','assets/still-stage-m.jpg'],
+ K2:['assets/still-talk.jpg','assets/still-talk-m.jpg'],
+ K3:['assets/still-film.jpg','assets/still-film-m.jpg'],
+ F4:['assets/still-books.jpg','assets/still-books-m.jpg'],
+ F5:['assets/still-desk.jpg','assets/still-desk-m.jpg'],
+ F6:['assets/still-tickets.jpg','assets/still-tickets-m.jpg'],
+ F7:['assets/still-door.jpg','assets/still-door-m.jpg'],
+ F:['assets/still-foyer.jpg','assets/still-foyer-m.jpg']
+};
+$('#still').addEventListener('error',()=>{
+ // Keep the original cover on a lost connection, and retry on the next visit.
+ $('#still').hidden=true;delete $('#still').dataset.view;
+});
+window.addEventListener('online',()=>{if(body.dataset.mode==='flat')stillFrame()});
+function stillFrame(){
+ const image=$('#still'),cam=camera();
+ const key=body.dataset.mode==='flat'&&stills[cam]?cam:'';
+ image.hidden=!key;
+ if(!key)return;
+ const aspect=innerWidth<=760?1:0;
+ if(image.dataset.view===key+aspect)return;
+ image.dataset.view=key+aspect;
+ image.src=stills[key][aspect];
+}
+function climate(){
+ const place=placeOf(s);
+ return ['cinema','talk','family'].includes(place)?place:'neutral';
+}
+// Project dust from the lit volume once per settled pose. The compositor
+// animates tiny points without redrawing the WebGL canvas while idle.
+let airFrame=0;
+function planAir(){
+ const air=$('#air');
+ if(airFrame)cancelAnimationFrame(airFrame);
+ airFrame=0;
+ const remove=()=>{air.replaceChildren();delete air.dataset.pose};
+ if(quiet||document.hidden||body.dataset.mode!=='live'||!view||s.page==='menu'||intro.phase==='playing'){remove();return}
+ airFrame=requestAnimationFrame(()=>{
+  airFrame=0;
+  if(quiet||document.hidden||body.dataset.mode!=='live'||!view||intro.phase==='playing'){remove();return}
+  const a=view.obs(),key=a.aim;
+  if(a.running||!['K1','K2','K3','F5'].includes(key)){remove();return}
+  const tag=key+'-'+a.width+'-'+a.height+'-'+a.focal+'-'+s.page;
+  if(air.dataset.pose===tag)return;
+  remove();air.dataset.pose=tag;
+  const count=innerWidth<=760?13:24;
+  let seed=3814;
+  const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
+  for(let i=0;i<count;i++){
+   const h=random(),side=random()-.5;
+   let pt;
+   if(key==='K1')pt=[.22+h*2.36+side*.85,1.12+h*3.1,.19+random()*.42];
+   if(key==='K3')pt=[side*(3.25+3.1*h),4.4-3.1*h,-1.2+random()*.96];
+   if(key==='K2')pt=[side*.47+(h-.5)*.24,1.74+h*.65,.042+random()*.17];
+   if(key==='F5')pt=[3.49+side*.94,1.32+h*.78,10.59+random()*.16];
+   const p=view.project(pt),q=view.project([pt[0]+(random()-.5)*.067,pt[1]+(key==='K2'?.018:.107),pt[2]+.012]);
+   if(p.x<0||p.y<0||p.x>a.width||p.y>a.height)continue;
+   if(key==='K2'&&Math.abs(pt[0])<.079&&pt[1]<2.21)continue;
+   const t=document.createElement('i'),size=.9+random()*1.45,lifetime=5.1+random()*6;
+   t.style.cssText='left:'+p.x+'px;top:'+p.y+'px;width:'+size+'px;height:'+size+'px;--dx:'+(q.x-p.x)+'px;--dy:'+(q.y-p.y)+'px;animation-duration:'+lifetime+'s;animation-delay:-'+random()*lifetime+'s';
+   air.appendChild(t);
+  }
+ });
+}
+function settle(){planPins();planAir()}
 let lastCam=camera();
+function deskData(){
+ if(!['family','card'].includes(s.page)||climate()!=='family'||!byId(s.sel))return [];
+ const q=byId(s.sel),pool=families().filter(a=>a.event_id===q.event_id);
+ if(!pool.includes(q))return [];
+ const start=Math.floor(pool.indexOf(q)/3)*3;
+ return pool.slice(start,start+3).map(a=>({id:a.id,label:day(a),time:a.time_local,selected:a.id===s.sel,locked:!!F.status(a)}));
+}
+function detailClick(hit){
+ if(hit.kind==='shelf'&&s.page==='about')readChapter(chapters[hit.index][0]);
+ if(hit.kind==='paper')document.getElementById((s.page==='family'?'family-':'date-')+hit.id)?.click();
+}
 function show3d(force=false){
  if(s.page!=='menu')lastCam=camera();
  if(view&&loaded&&!flat&&!failed){
-   try{view.move(lastCam,quiet,force,s.page)}
+   try{view.move(lastCam,quiet,force,s.page,deskData(),climate())}
    catch(e){failure(e.message)}
  }
 }
 function paint(restore=false,stay=''){
- closeReview();
+ closeReview();if(album.open)album.close();
  const home=s.page==='home';
  hover(null);
  body.dataset.place=placeOf(s);
@@ -447,7 +765,7 @@ function paint(restore=false,stay=''){
   listPages.includes(s.page)?list():s.page==='talk'?talk():s.page==='family'?family():s.page==='contact'?contact():s.page==='about'?about():card();
  if(!home)route.insertAdjacentHTML('beforeend',navigatorBar(placeOf(s)));
  document.title='Демо · '+(home?'Среда · Культурный центр':(route.querySelector('h2')?.textContent||'Среда')+' · Среда')+' в Анапе';
- modes();show3d();network();planPins();
+ modes();show3d();network();settle();roomAudio.change();
  if(home&&replay){
    replay=false;
    if(view&&loaded&&!flat&&!failed&&!quiet)beginIntro(true);
@@ -461,7 +779,7 @@ function paint(restore=false,stay=''){
    focus?.focus({preventScroll:true});
    if(restore&&focus?.matches('button,a,select')){
      const r=focus.getBoundingClientRect();
-     if(r.top<0||r.bottom>innerHeight)focus.scrollIntoView({block:'nearest'});
+     if(r.top<scroller().getBoundingClientRect().top||r.bottom>innerHeight)focus.scrollIntoView({block:'nearest'});
    }
  }
  if(s.jump&&listPages.includes(s.page)){
@@ -485,7 +803,7 @@ function failure(why){
 function reveal(){
  if(!view||flat||failed)return;
  try{
-   view.move(lastCam,quiet,true,s.page);
+   view.move(lastCam,quiet,true,s.page,deskData(),climate());
    if(intro.phase==='pending'&&s.page==='home'&&!quiet&&!document.hidden)beginIntro(false);
    else view.enable(true);
    if(!view.obs().valid)throw Error('Кадр не готов');
@@ -504,14 +822,19 @@ async function init(){
  try{
    const {makeView}=await import('./scene.js');
    if(flat)return;
-   view=await makeView(canvas,{onIntro,hover,settled:planPins,change:(key,el)=>go(key,el),failed:failure,ready:()=>{failed='';reveal();modes()}});
+   view=await makeView(canvas,{detailClick,onIntro,hover,settled:settle,change:(key,el)=>go(key,el),failed:failure,ready:()=>{failed='';reveal();modes()}});
    timings.instances++;
    if(flat)view.enable(false);else reveal();
  }catch(e){failure(e.message)}
  finally{busy=false}
 }
-function toggleMotion(value){if(value)endIntro('reduced');quiet=value;modes();show3d(quiet)}
-motionPref.addEventListener('change',ev=>toggleMotion(ev.matches));
+function toggleMotion(value,manual=true){
+ if(manual){manualQuiet=value;pref.set('still',value)}
+ quiet=manualQuiet||motionPref.matches;
+ if(quiet)endIntro('reduced');
+ modes();show3d(quiet);planAir();
+}
+motionPref.addEventListener('change',ev=>toggleMotion(ev.matches,false));
 async function copy(){
  const result=$('.feedback');if(!result)return;
  try{await navigator.clipboard.writeText(address);result.textContent='Адрес скопирован'}
@@ -529,6 +852,11 @@ document.addEventListener('click',ev=>{
  if(!el)return;
  const act=el.dataset.do;
  switch(act){
+   case 'book':readChapter(el.dataset.id,el);break;
+   case 'zoom':enlarge(Number(el.dataset.id));break;
+   case 'photo-forward':picture(s.slide+1);break;
+   case 'photo-back':picture(s.slide-1);break;
+   case 'by-age':go('afisha',el,null,{age:s.familyAge});break;
    case 'review':showReview();break;
    case 'skip':endIntro('skip');$('#start').focus({preventScroll:true});break;
    case 'replay':replay=true;hall();break;
@@ -537,9 +865,10 @@ document.addEventListener('click',ev=>{
    case 'poster':programme(el);break;
    case 'date':s.directEvent='';s.sel=el.dataset.id;save();paint(false,el.id);break;
    case 'copy':copy();break;
+   case 'sound':roomAudio.toggle();break;
    case 'motion':toggleMotion(!quiet);break;
    case 'flat':
-     endIntro('flat',false);flat=!flat;
+     endIntro('flat',false);flat=!flat;pref.set('flat',flat);
      if(flat){view?.enable(false);loaded=false}
      else if(view)reveal();else init();
      modes();break;
@@ -553,11 +882,21 @@ document.addEventListener('click',ev=>{
 });
 document.addEventListener('change',ev=>{
  const el=ev.target;
+ if(el.id==='child-age'){
+   s.familyAge=el.value;s.sel=lead('family',s.sel,s.familyAge);
+   save();paint(false,el.id);scroller().scrollTop=0;return;
+ }
  if(!['day','genre','age'].includes(el.id))return;
  if(el.id==='day')s.month=el.value.slice(0,7);
  s[el.id]=el.value;save();paint(false,el.id);
 });
 document.addEventListener('keydown',e=>{
+ if(album.open){
+   if(['ArrowRight','ArrowLeft'].includes(e.key)&&!e.metaKey&&!e.ctrlKey&&!e.altKey){
+    e.preventDefault();picture(s.slide+(e.key==='ArrowRight'?1:-1));
+   }
+   return;
+ }
  if(review.open||e.defaultPrevented||e.metaKey||e.altKey||e.ctrlKey)return;
  if(e.key===' '&&e.target.closest?.('a[data-do]')){e.preventDefault();if(!e.repeat)e.target.closest('a[data-do]').click();return}
  if(!e.target.matches?.('input,select,textarea,[contenteditable]')&&['ArrowLeft','ArrowRight'].includes(e.key)){
@@ -578,17 +917,17 @@ function refresh(force=false){
   visibleSlots=token;
   if(!initial)remember();
   $('#announce').innerHTML=F.hero(program);
-  if(['talk','family'].includes(s.page))s.sel=lead(s.page,s.sel);
+  if(['talk','family'].includes(s.page))s.sel=lead(s.page,s.sel,s.familyAge);
   if(s.directEvent)s.sel=primary(sessions.filter(q=>q.event_id===s.directEvent))||s.sel;
   if(!initial){save();paint(true)}
 }
 refresh();
 setInterval(()=>{if(!document.hidden)refresh()},15000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();planAir()});
 if(s.page==='home')s.startHome=true;
 if(s.page==='tickets')s.page='times';
 save();paint(restored);
-window.addEventListener('resize',()=>{hover(null);planPins()});
+window.addEventListener('resize',()=>{hover(null);stillFrame();settle()});
 document.fonts.ready.then(planPins);
 document.addEventListener('focusin',e=>{
  const pin=e.target.closest?.('.marker');
