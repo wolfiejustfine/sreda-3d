@@ -4,15 +4,11 @@ const read=f=>fs.readFileSync(path.join(__dirname,f),'utf8');
 require('./src/format.js');
 const F=globalThis.SredaProgram;
 const d=JSON.parse(read('src/program.json'));
-if(!d.meta.demo||d.meta.timezone!=='Europe/Moscow')throw Error('Ожидается тестовый набор');
+require('./src/validate.cjs')(d);
 const events=new Map(d.events.map(e=>[e.id,e]));
-const codes=new Set();
-for(const q of d.sessions){
- if(!events.has(q.event_id)||codes.has(q.id)||!/^S\d+$/.test(q.id)||!(q.status==='listed'||['cancelled','closed','check'].includes(q.status)))throw Error('Проверьте '+q.id);
- codes.add(q.id);
-}
+const {pages,head}=require('./src/pages.cjs');
 d.sessions=F.sorted(d.sessions);
-const at='2026-12-27T00:00';
+const at=(d.meta.as_of>'2026-12-27'?d.meta.as_of:'2026-12-27')+'T00:00';
 const rows=F.upcoming(d.sessions,at);
 const text=q=>F.date(q)+' · '+F.esc(events.get(q.event_id).title)+' · '+events.get(q.event_id).age_min+'+ · '+(F.status(q,at)||(q.participation==='paid'?'По билету':'Бесплатная регистрация'));
 const tags={DATA:JSON.stringify(d).replace(/</g,'\\u003c'),FORMAT:read('src/format.js'),STAMP:F.stamp(d.meta.as_of),HERO:F.hero(d,at),ROWS:rows.map(q=>'<li>'+text(q)+'</li>').join(''),FAMILY:rows.filter(q=>events.get(q.event_id).family).map(text).join('<br>')||'Программа обновляется.',PLAINLINK:'Демонстрационная версия. Продажа билетов и регистрация отключены.'};
@@ -33,4 +29,6 @@ const html=read('src/template.html').replace('href="app.js"','href="'+asset('app
 let audit=html+read('docs/app.js')+read('docs/scene.js')+read('docs/style.css');
 for(const url of Object.values(links))audit=audit.replaceAll(url,'').replaceAll(F.esc(url),'');
 if(/https?:\/\/|tickets_url|<form\b|<iframe\b|timepad\.ru|sendBeacon\(|XMLHttpRequest/i.test(audit.replaceAll('http://www.w3.org/2000/svg','')))throw Error('Обнаружена посторонняя ссылка или форма');
-fs.writeFileSync(path.join(__dirname,'docs/index.html'),html);
+const rootHead=head('Среда 3D · Демонстрация зала в Анапе','Интерактивный зал, афиша и путь до культурного центра. Демонстрационная версия без продажи билетов и регистрации.');
+pages(d,JSON.parse(read('src/legacy.json')),at,path.join(__dirname,'docs'));
+fs.writeFileSync(path.join(__dirname,'docs/index.html'),html.replace('<!-- HEAD -->',()=>rootHead));

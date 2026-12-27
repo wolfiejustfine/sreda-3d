@@ -166,11 +166,11 @@ function beginIntro(repeat){
  if(!(repeat?view.startIntro():view.enable(true,true)))endIntro('off',false);
 }
 const timings={afisha:null,first3d:null,instances:0};
-const diagnostic=()=>({...timings,sound:roomAudio.report(),lighting:climate(),intro:{...intro},mode:body.dataset.mode,page:s.page,place:placeOf(s),date:s.sel,error:failed,quiet,scene:view?.obs()});
+const diagnostic=()=>({...timings,release:$('meta[name="sreda-release"]').content,sound:roomAudio.report(),lighting:climate(),intro:{...intro},mode:body.dataset.mode,page:s.page,place:placeOf(s),date:s.sel,error:failed,quiet,scene:view?.obs()});
 Object.defineProperty(window,'sredaStatus',{value:diagnostic});
 const keys=entries.map(([key])=>key);
 const linkTo=state=>state.page==='about'&&state.book!=='mission'?'#about/'+state.book:state.page==='card'?(state.directEvent?'#event/'+state.directEvent:'#session/'+state.sel):state.page==='times'?'#tickets':'#'+state.page;
-const base={page:'home',place:'',day:'',genre:'',sel:'',focus:'',scroll:0,outer:0,depth:0,previous:'',sreda:10,book:'mission',slide:0,familyAge:'',version,age:'',calendar:false,month:'',directEvent:''};
+const base={page:'home',place:'',day:'',genre:'',sel:'',focus:'',scroll:0,outer:0,depth:0,previous:'',sreda:11,book:'mission',slide:0,familyAge:'',version,age:'',calendar:false,month:'',directEvent:''};
 const placeOf=state=>state.place||({times:'tickets',lectures:'talk'}[state.page])||
   (keys.includes(state.page)?state.page:state.page==='card'?(event(byId(state.sel)).family?'family':event(byId(state.sel)).genre==='Лекция'?'talk':'cinema'):'');
 function fromURL(){
@@ -185,11 +185,12 @@ function fromURL(){
     if(same.length)return {...base,page:'card',sel:primary(same)||same.at(-1).id,directEvent:eid};
   }
   if(byId(id))return {...base,page:'card',sel:id};
+  if(/^(session|event)(\/|$)/.test(fragment))return {...base,page:'afisha',missing:true};
   const page=fragment==='tickets'?'times':
     [...keys,'times','lectures','menu','explore','foyer'].includes(fragment)?fragment:'home';
   return {...base,page,sel:['talk','family'].includes(page)?lead(page):'',startHome:page==='home'};
 }
-const owns=entry=>entry?.sreda===10&&entry.version===version&&location.hash===linkTo(entry);
+const owns=entry=>entry?.sreda===11&&entry.version===version&&location.hash===linkTo(entry);
 const restored=owns(history.state);
 let s=restored?{...history.state}:fromURL();
 // The fragment is sufficient for direct entry. History adds focus, filters and scroll.
@@ -225,7 +226,7 @@ function go(page,el,sel,extras={}){
   const old=s.page;
   const homeFocus=old==='home'?s.focus:s.homeFocus;
   const stepping=el?.classList.contains('step');
-  s={...s,page,directEvent:'',place:'',focus:'',scroll:0,outer:0,previous:old,depth:s.depth+1,homeFocus,...extras};
+  s={...s,page,missing:false,directEvent:'',place:'',focus:'',scroll:0,outer:0,previous:old,depth:s.depth+1,homeFocus,...extras};
   if(sel)s.sel=sel;
   if(page==='about')s.book='mission';
   if(page==='talk'||page==='family')s.sel=lead(page,s.sel,s.familyAge);
@@ -455,6 +456,7 @@ const period=rows=>{
   const first=rows[0]?.date_local,last=rows.at(-1)?.date_local;
   return !first?'':F.caption(first)+(first.slice(0,7)===last.slice(0,7)?'':' — '+F.caption(last));
 };
+const permalink=key=>location.protocol==='file:'?'#'+key:'./'+key+'/';
 function card(){
  const q=byId(s.sel),e=event(q), dates=sessions.filter(a=>a.event_id===q.event_id);
  const long=e.title.length>20,years=new Set(dates.map(a=>a.date_local.slice(0,4)));
@@ -465,7 +467,7 @@ function card(){
    '<p class="desc">'+safe(e.description)+'</p><div class="month"><b>'+period(dates)+'</b><span>Время Анапы</span></div>'+
    '<div class="dates">'+rows+'</div>'+ticket(q)+
    '<details class="information"><summary>О событии и месте показа</summary><p class="mobile-description">'+safe(e.description)+'</p><p>'+safe(q.venue)+'</p>'+
-   '<a class="permalink" href="#event/'+e.id+'">Все даты события '+icon('arrow')+'</a><a class="permalink" href="#session/'+q.id+'">Ссылка на сеанс '+icon('arrow')+'</a></details>'+foot(),'card');
+   '<a class="permalink" data-do="permalink" data-id="event/'+e.id+'" href="'+permalink('event/'+e.id)+'">Все даты события '+icon('arrow')+'</a><a class="permalink" data-do="permalink" data-id="session/'+q.id+'" href="'+permalink('session/'+q.id)+'">Ссылка на сеанс '+icon('arrow')+'</a></details>'+foot(),'card');
 }
 function filters(){
  const screenings=pool(),days=[...new Set(screenings.map(a=>a.date_local))],genres=[...new Set(screenings.map(a=>event(a).genre))];
@@ -523,7 +525,7 @@ function list(){
  const count=new Set(src.map(a=>a.event_id)).size;
  const toggle=btn('calendar-toggle','calendar',icon('calendar')+(s.calendar?'Список':'Календарь'),'calToggle','aria-expanded="'+s.calendar+'"');
  const reset=btn('reset','reset','Сбросить фильтры','resetFilters');
- return top()+panel(backline()+headline(title)+(s.page==='times'?'<p>Выберите сеанс для просмотра. В демо нет продажи и регистрации.</p>':'')+
+ return top()+panel(backline()+headline(title)+(s.missing?'<p role="status" class="moved">По этой ссылке показ не найден. Выберите сеанс из афиши или уточните дату в центре.</p>'+btn('unknown-contact','contact','Контакты центра','textLink'):'')+(s.page==='times'?'<p>Выберите сеанс для просмотра. В демо нет продажи и регистрации.</p>':'')+
   '<div class="month dateHead"><b>'+period(all)+'</b>'+toggle+'</div>'+filters()+(s.calendar?calendar(all):'')+
   '<div class="tally"><span role="status">Событий '+count+' · Сеансов '+src.length+'</span>'+((s.day||s.genre||s.age)?reset:'<small>Время Анапы</small>')+'</div>'+
   '<div id="list">'+(rows||alternative(all))+'</div>'+foot(),'programme');
@@ -665,7 +667,7 @@ function contact(){
   '<div class="socials">'+outside('vk','ВКонтакте')+outside('telegram','Telegram')+'</div></nav>'+
   '<h3>Письма о событиях</h3><p>Подписаться на новости можно в разделе контактов на сайте центра.</p>'+
   outside('subscribe','Перейти к форме подписки','pill ghost full','subscribe')+
-  '<h3>Документы</h3>'+docs()+meta(),'contact');
+  '<p class="finePrint">Если форма недоступна, следите за афишей во ВКонтакте или Telegram. Адрес и ориентир для входа указаны выше.</p><h3>Документы</h3>'+docs()+meta(),'contact');
 }
 // Reduced mode uses locally rendered, date-free views. There are no GLB requests on a saved flat visit.
 const stills={
@@ -753,6 +755,21 @@ function show3d(force=false){
    catch(e){failure(e.message)}
  }
 }
+const defaultDesc=$('meta[name="description"]').content;
+const baseURL=$('link[rel="canonical"]')?.href;
+function pageTitle(home){
+ const q=s.page==='card'?byId(s.sel):null;
+ const stamp=q&&!s.directEvent?' · '+day(q)+' '+q.date_local.slice(0,4)+' · '+q.time_local:'';
+ const name=route.querySelector('h2')?.textContent||'Среда';
+ document.title=home?'Среда 3D · Демонстрация зала в Анапе':'Демо · '+name+stamp+' · Среда в Анапе';
+ const desc=q?[F.status(q),event(q).genre,event(q).age_min+'+','Демо без продажи и регистрации',event(q).description].filter(Boolean).join(' · '):defaultDesc;
+ $('meta[name="description"]').content=desc;
+ if(baseURL){
+   const url=baseURL+(q?linkTo(s).slice(1)+'/':s.page==='times'?'tickets/':'');
+   $('link[rel="canonical"]').href=url;
+   for(const [key,value] of Object.entries({url,title:document.title,description:desc}))$('meta[property="og:'+key+'"]').content=value;
+ }
+}
 function paint(restore=false,stay=''){
  closeReview();if(album.open)album.close();
  const home=s.page==='home';
@@ -764,7 +781,7 @@ function paint(restore=false,stay=''){
  route.innerHTML=home?'':s.page==='menu'?menu():s.page==='explore'||s.page==='foyer'?explore(s.page==='foyer'):
   listPages.includes(s.page)?list():s.page==='talk'?talk():s.page==='family'?family():s.page==='contact'?contact():s.page==='about'?about():card();
  if(!home)route.insertAdjacentHTML('beforeend',navigatorBar(placeOf(s)));
- document.title='Демо · '+(home?'Среда · Культурный центр':(route.querySelector('h2')?.textContent||'Среда')+' · Среда')+' в Анапе';
+ pageTitle(home);
  modes();show3d();network();settle();roomAudio.change();
  if(home&&replay){
    replay=false;
@@ -858,6 +875,7 @@ document.addEventListener('click',ev=>{
  if(!el)return;
  const act=el.dataset.do;
  switch(act){
+   case 'permalink':location.hash=el.dataset.id;break;
    case 'book':readChapter(el.dataset.id,el);break;
    case 'zoom':enlarge(Number(el.dataset.id));break;
    case 'photo-forward':picture(s.slide+1);break;

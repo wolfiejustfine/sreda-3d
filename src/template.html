@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="sreda-release" content="10">
+<meta name="sreda-release" content="1.0.0-rc.1">
 <meta name="theme-color" content="#181411">
 <meta name="robots" content="noindex,nofollow">
-<title>Среда 3D · Демонстрация зала в Анапе</title>
+<!-- HEAD -->
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
 <link rel="preload" href="app.js" as="script" fetchpriority="high">
 <link rel="preload" href="assets/SredaDisplay-Regular.woff2" as="font" type="font/woff2" crossorigin>
-<meta name="description" content="Интерактивная 3D-концепция культурного центра «Среда» в Анапе. Тестовая афиша без продажи билетов и регистрации.">
+
 </head>
 <body data-mode="loading" data-page="home">
 <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -92,14 +92,14 @@
  <div aria-live="polite" id="album-caption"></div>
  <button id="photo-forward" data-do="photo-forward" aria-label="Следующий снимок"><svg aria-hidden="true"><use href="#next"/></svg></button></div>
 </dialog>
-<dialog id="review" aria-labelledby="review-title">
+<dialog id="review" aria-labelledby="review-title" aria-describedby="review-slot review-venue review-note review-block">
  <div class="summaryHead"><div class="eyebrow"><svg aria-hidden="true"><use href="#star"/></svg>Демонстрация</div><button id="review-close" aria-label="Закрыть"><svg aria-hidden="true"><use href="#cross"/></svg></button></div>
  <p class="review-kind"></p>
  <h2 id="review-title"></h2>
- <p class="review-slot"></p>
- <p class="review-venue"></p>
- <p class="review-note"></p>
- <p class="review-block"></p>
+ <p class="review-slot" id="review-slot"></p>
+ <p class="review-venue" id="review-venue"></p>
+ <p class="review-note" id="review-note"></p>
+ <p class="review-block" id="review-block"></p>
  <button id="review-return" class="pill olive full">Вернуться к сеансу</button>
 </dialog>
 <script id="data" type="application/json">@@DATA@@</script>
