@@ -701,9 +701,10 @@ const theatre=(()=>{
    field.setAttribute('aria-valuetext',now+' из 0:15');
    if(force){
      const label=playing?'Пауза':position===duration?'Повторить':position===0?'Начать':'Продолжить';
+     showLink($('#poster-stage'),mode==='flat'?cue===2:position===duration);
      const run=$('#curtain-go');run.disabled=mode!=='live';
      run.innerHTML='<svg viewBox="0 0 20 20" aria-hidden="true"><path d="'+(playing?'M4 3h4v14H4zM12 3h4v14h-4z':'M4 2l13 8-13 8z')+'"/></svg>'+label;
-     $('#play-status').textContent=playing?'Идёт спектакль':position===duration?'Конец спектакля':cues[cue][2];
+     $('#play-status').textContent=playing?'Идёт спектакль':position===duration?'Конец спектакля. Повторить или '+$('#poster-stage').getAttribute('aria-label'):cues[cue][2];
    }
  }
  function render(force=false){
@@ -1067,7 +1068,7 @@ const seating=(()=>{
  }
  function html(){
    return '<section class="boxSeats"><header class="seatHead">'+btn('seat-back','back',icon('arrow','back')+'Назад')+
-    '<h2 tabindex="-1">Вид из зала</h2>'+btn('seat-poster','poster','Афиша'+icon('arrow'))+'</header>'+
+    '<h2 tabindex="-1">Вид из зала<small>Без бронирования</small></h2>'+btn('seat-poster','poster','Афиша'+icon('arrow'))+'</header>'+
     '<div class="seatWindow"><img id="seat-print" hidden alt="">'+
     btn('seat-star','seat-star',star()+'<span>Рассмотреть звезду</span>','seatStar','aria-pressed="false"')+
     '<div id="seat-caption" hidden></div></div>'+
@@ -1086,6 +1087,7 @@ const seating=(()=>{
    b.innerHTML=dots(id)+'<span><b>'+title(id)+'</b><small>Схема зала '+icon('next')+'</small></span>';
    b.disabled=fallback;
    $$('.seatPreset,.seatDot').forEach(el=>el.setAttribute('aria-pressed',String(Number(el.dataset.chair)===id)));
+   showLink($('#seat-poster'),!fallback&&played&&!reading&&t>=15);
    const go=$('#seat-show'),talk=$('#seat-guide');
    talk.disabled=!loaded&&!fallback;go.hidden=fallback;go.disabled=!loaded;go.setAttribute("aria-label",playing?"Пауза":reading||!played?"Смотреть спектакль «Бумажное море»":t>=15?"Повторить спектакль":"Продолжить спектакль");
    go.innerHTML=playing?pauseIcon+'Пауза':playIcon+(reading||!played?'Спектакль':t>=15?'Повторить':'Продолжить');
@@ -1109,7 +1111,7 @@ const seating=(()=>{
    }
    const caption=$('#seat-caption');
    caption.textContent=notice||(reading&&(!fallback||speaking||waiting)?chapters17[0].text:'');caption.hidden=!caption.textContent;
-   $('#seat-status').textContent=(detail?'Восьмилучевая звезда на микрофоне. ':'')+title(id)+(notice?' · '+notice:'');
+   $('#seat-status').textContent=(detail?'Восьмилучевая звезда на микрофоне. ':'')+title(id)+(notice?' · '+notice:'')+($('#seat-poster').classList.contains('finalLink')?'. Конец спектакля. Повторить или '+$('#seat-poster').getAttribute('aria-label'):'');
  }
  function inspect(value,focus=true){
    if(detail===value)return;
@@ -1280,7 +1282,7 @@ Object.defineProperty(window,'sredaStatus',{value:diagnostic});
 $('#home-desk').insertAdjacentHTML('afterbegin',btn('home-seats','seats',seating.chair+'<span>Кресла</span>','seatKey','aria-label="Вид из зала · Кресла" title="Вид из кресла"'));
 const keys=entries.map(([key])=>key);
 const linkTo=state=>state.page==='about'&&state.book!=='mission'?'#about/'+state.book:state.page==='card'?(state.directEvent?'#event/'+state.directEvent:'#session/'+state.sel):state.page==='times'?'#tickets':'#'+state.page;
-const base={page:'home',chair:45,stopIndex:0,at:0,place:'',day:'',genre:'',sel:'',focus:'',scroll:0,outer:0,depth:0,previous:'',sreda:11,book:'mission',slide:0,familyAge:'',version,age:'',calendar:false,month:'',directEvent:'',filterOpen:false};
+const base={page:'home',picked:'',pickedDay:'',chair:45,stopIndex:0,at:0,place:'',day:'',genre:'',sel:'',focus:'',scroll:0,outer:0,depth:0,previous:'',sreda:11,book:'mission',slide:0,familyAge:'',version,age:'',calendar:false,month:'',directEvent:'',filterOpen:false};
 const placeOf=state=>state.place||({times:'tickets',lectures:'talk'}[state.page])||
   (keys.includes(state.page)?state.page:state.page==='card'?(event(byId(state.sel)).family?'family':event(byId(state.sel)).genre==='Лекция'?'talk':'cinema'):'');
 function fromURL(){
@@ -1294,7 +1296,7 @@ function fromURL(){
     const same=sessions.filter(a=>a.event_id===eid);
     if(same.length)return {...base,page:'card',sel:primary(same)||same.at(-1).id,directEvent:eid};
   }
-  if(byId(id))return {...base,page:'card',sel:id};
+  if(byId(id))return {...base,page:'card',picked:id,sel:id};
   if(/^(session|event)(\/|$)/.test(fragment))return {...base,page:'afisha',missing:true};
   const page=fragment==='tickets'?'times':
     [...keys,'stage','seats','tour','times','lectures','menu','explore','foyer'].includes(fragment)?fragment:'home';
@@ -1367,15 +1369,40 @@ function go(page,el,sel,extras={}){
     s.place='tickets';
     s.page=s.sel?'card':'times';
   }
-  if(listPages.includes(s.page)){s.day=s.genre=s.age=s.month='';s.calendar=false;s.filterOpen=false;if(extras.age)s.age=extras.age}
+  if(s.page==='card'){s.picked=s.sel;s.pickedDay=''}
+  if(listPages.includes(s.page)){s.day=s.genre=s.age=s.month='';s.calendar=false;s.filterOpen=false;if(extras.age)s.age=extras.age;
+    if(extras.day){s.day=extras.day;s.sel=''}
+  }
   history.pushState(s,'',linkTo(s));
   paint(false,stepping?el.id:'');
 }
 function hall(){
   if(s.startHome&&canReturn(s.depth)){history.go(-s.depth);return}
-  s={...base,sel:s.sel,focus:s.homeFocus||'start',startHome:true};save();paint(true);
+  s={...base,sel:s.sel,picked:s.picked,pickedDay:s.pickedDay,focus:s.homeFocus||'start',startHome:true};save();paint(true);
 }
 function back(){if(s.depth&&canReturn(1))history.back();else hall()}
+// Only an explicit session or calendar choice gives the show a return address.
+function chooseDay(value){
+  s.day=s.pickedDay=value;s.picked='';s.sel='';
+}
+function destination(){
+  const rows=available();
+  const slot=rows.find(q=>q.id===s.picked);
+  if(slot)return {slot,jump:slot.id,caption:date(slot)};
+  const first=rows.find(q=>q.date_local===s.pickedDay);
+  return first?{day:first.date_local,jump:first.id,caption:day(first)}:{};
+}
+function showLink(el,final){
+  const was=el.classList.contains('finalLink');
+  if(!final&&!was)return;
+  const {caption,slot}=final?destination():{};
+  const label=caption?'К афише, '+caption+(slot?' · '+event(slot).title:''):final?'К афише':'Афиша';
+  if(was===final&&el.getAttribute('aria-label')===label)return;
+  el.classList.toggle('finalLink',final);
+  el.setAttribute('aria-label',label);
+  el.dataset.do=final?'final-programme':el.id==='seat-poster'?'poster':'afisha';
+  el.innerHTML=final?'<span>К афише'+icon('arrow')+'</span>'+(caption?'<small>'+safe(caption)+'</small>':''):'Афиша'+icon('arrow');
+}
 function programme(el){
   if(listPages.includes(s.previous)&&s.depth){back();return}
   go('afisha',el,null,{jump:s.sel});
@@ -1391,6 +1418,10 @@ function restore(entry){
   s=owns(entry)?{...entry}:fromURL();
   if(departed.has(s.visit)){
     Object.assign(s,departed.get(s.visit));departed.delete(s.visit);
+  }
+  if(owns(entry)&&was.depth>s.depth&&!s.visit&&s.page!=='card'){
+    s.picked=was.picked;s.pickedDay=was.pickedDay;
+    if(!was.sel)s.sel='';
   }
   if(owns(entry)&&was.depth>s.depth&&was.sel){
     // Keep a selected showing on return, but never mix dates for unrelated events.
@@ -1640,6 +1671,7 @@ function card(){
    headline(safe(e.title),'class="'+(long?'long':'')+'"')+joinMeta(e)+(e.speaker?'<p class="speaker">'+safe(e.speaker)+' · '+sign(q)+'</p>':'')+
    '<p class="desc">'+safe(e.description)+'</p><div class="month"><b>'+period(dates)+'</b><span>Время Анапы</span></div>'+
    '<div class="dates">'+rows+'</div>'+ticket(q)+
+   btn('card-stage','stage','<svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 2l13 8-13 8z"/></svg>Смотреть «Бумажное море»<small class="durationHint">15 с</small><small class="printHint">3 картины</small>'+icon('arrow'),'goTour')+
    btn('card-tour','tour',star()+'Экскурсия по залу'+icon('arrow'),'goTour')+'<details class="information"><summary>О событии и месте показа</summary><p class="mobile-description">'+safe(e.description)+'</p><p>'+safe(q.venue)+'</p>'+
    '<a class="permalink" data-do="permalink" data-id="event/'+e.id+'" href="'+permalink('event/'+e.id)+'">Все даты события '+icon('arrow')+'</a><a class="permalink" data-do="permalink" data-id="session/'+q.id+'" href="'+permalink('session/'+q.id)+'">Ссылка на сеанс '+icon('arrow')+'</a></details>'+foot(),'card');
 }
@@ -2242,7 +2274,11 @@ document.addEventListener('click',ev=>{
    case 'back':back();break;
    case 'home':endIntro('choice');if(s.page!=='home')hall();break;
    case 'poster':programme(el);break;
-   case 'date':s.directEvent='';s.sel=el.dataset.id;save();paint(false,'date-'+s.sel);break;
+   case 'final-programme':{
+     const {slot,day,jump}=destination();
+     go('afisha',el,null,{sel:slot?.id||'',day:day||'',jump:jump||''});break;
+   }
+   case 'date':s.directEvent='';s.picked=s.sel=el.dataset.id;s.pickedDay='';save();paint(false,'date-'+s.sel);break;
    case 'copy':copy();break;
    case 'sound':roomAudio.toggle();break;
    case 'motion':toggleMotion(!quiet);break;
@@ -2252,11 +2288,11 @@ document.addEventListener('click',ev=>{
      else if(view)reveal();else init();
      modes();break;
    case 'filters':s.filterOpen=!s.filterOpen;save();paint(false,el.id);break;
-   case 'reset':s.filterOpen=false;s.day=s.genre=s.age=s.month='';s.calendar=false;save();paint(false,'day');scroller().scrollTop=0;break;
+   case 'reset':s.filterOpen=false;chooseDay('');s.genre=s.age=s.month='';s.calendar=false;save();paint(false,'day');scroller().scrollTop=0;break;
    case 'month':s.month=el.dataset.id;save();paint(false,el.id);break;
    case 'calendar':s.calendar=!s.calendar;save();paint(false,el.id);break;
-   case 'calday':s.day=el.dataset.id;s.calendar=false;save();paint(false,'calendar-toggle');scroller().scrollTop=0;break;
-   case 'family-date':s.sel=el.dataset.id;save();paint(false,el.id);scroller().scrollTop=0;break;
+   case 'calday':chooseDay(el.dataset.id);s.calendar=false;save();paint(false,'calendar-toggle');scroller().scrollTop=0;break;
+   case 'family-date':s.picked=s.sel=el.dataset.id;s.pickedDay='';save();paint(false,el.id);scroller().scrollTop=0;break;
    default:go(act,el,el.dataset.id);
  }
 });
@@ -2267,7 +2303,7 @@ document.addEventListener('change',ev=>{
    save();paint(false,el.id);scroller().scrollTop=0;return;
  }
  if(!['day','genre','age'].includes(el.id))return;
- if(el.id==='day')s.month=el.value.slice(0,7);
+ if(el.id==='day'){chooseDay(el.value);s.month=el.value.slice(0,7)}
  s[el.id]=el.value;save();paint(false,el.id);
 });
 document.addEventListener('keydown',e=>{
@@ -2302,6 +2338,8 @@ function refresh(force=false){
   visibleSlots=token;
   if(!initial)remember();
   $('#announce').innerHTML=F.hero(program);
+  const link=$('.finalLink');
+  if(link)showLink(link,true);
   if(['talk','family'].includes(s.page))s.sel=lead(s.page,s.sel,s.familyAge);
   if(s.directEvent)s.sel=primary(sessions.filter(q=>q.event_id===s.directEvent))||s.sel;
   if(!initial){save();if(!['stage','seats','tour'].includes(s.page))paint(true)}

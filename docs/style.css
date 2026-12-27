@@ -1542,3 +1542,80 @@ body[data-page=stage][data-mode=flat] #flat-tones:not([hidden]){display:flex;pad
 #flat-tones:not([hidden])+.showLabel{display:none}
 #flat-tones .toneAuto{height:44px;padding:0 12px;color:var(--ivory);border-right:1px solid #ffebc748}
 #flat-tones .toneAuto[aria-pressed=true]{color:var(--gold);text-decoration:underline;text-underline-offset:5px}
+
+/* Сеанс остаётся главным действием. Продолжительность видна до входа. */
+#main #show-stage{color:var(--gold);border-color:#e4bf87b8;background:#211711e8}
+#main #show-stage:hover,#main #show-stage:focus-visible{background:#402318;color:#ffe4b6}
+#show-stage b{display:flex;align-items:center;font-weight:600;gap:.55em}
+#show-stage small{font-weight:400;font-size:.86em}
+#show-stage small:before{content:'· ';margin-right:.25em}
+.printHint,[data-mode=flat] .durationHint{display:none}
+[data-mode=flat] .printHint{display:inline}
+#card-stage{border-bottom:1px solid #81695044;margin-bottom:0;padding:10px 0}
+#card-stage svg:first-child{width:18px;fill:currentColor;stroke:none}
+#card-stage small{font-weight:400;white-space:nowrap}
+#card-stage+#card-tour{margin-top:4px}
+.seatHead h2{text-align:center;padding:0}
+.seatHead h2 small{display:block;color:#edd5ae;font:400 12px/1.2 sans-serif;letter-spacing:0;margin-top:3px}
+.finalLink{min-height:44px;display:flex;flex-direction:column;justify-content:center;align-items:flex-end;gap:3px!important;color:var(--gold);line-height:1.15}
+.finalLink span{display:flex;align-items:center;gap:6px}
+.finalLink small{font-size:.9em;color:var(--ivory);font-variant-numeric:tabular-nums;white-space:nowrap}
+@media(max-width:1380px),(max-height:540px){
+ #show-stage b{flex-direction:column;gap:2px;line-height:1.12}
+ #show-stage small:before{content:none}
+}
+@media(max-width:550px){
+ .playHead:has(.finalLink),.seatHead:has(.finalLink){grid-template-columns:auto 1fr auto;column-gap:5px}
+ .finalLink small{font-size:12px}
+ #card-stage{gap:7px;font-size:14px;text-align:left}
+}
+@media(max-height:360px) and (orientation:landscape){
+ body:not([data-mode=flat]) #main #browse{bottom:calc(var(--foot) + 10px);gap:4px}
+}
+#play-time:focus-visible,#main #browse button:focus-visible,.finalLink:focus-visible{outline-offset:0}
+
+/* С увеличенным текстом блоки растут по содержимому, сохраняя центр сцены. */
+@media(max-width:760px) and (orientation:portrait){
+ body:not([data-mode=flat])[data-page=home] #main{
+  display:flex;flex-direction:column;min-height:max(100%,568px);height:auto
+ }
+ #head{flex-shrink:0}
+ #head nav{margin-right:clamp(10px,4vw,25px);margin-left:auto}
+ #brand{gap:9px}
+ #brand .town{padding-left:8px}
+ body:not([data-mode=flat]) #main #browse{
+  position:static;order:1;flex-shrink:0;margin-top:auto;padding-top:100px;
+  flex-direction:row;align-items:stretch;justify-content:space-between
+ }
+ body:not([data-mode=flat]) #main #browse :is(#look,#guided,#show-stage){
+  min-width:0;white-space:normal;line-height:1.13;padding-block:4px
+ }
+ #main #browse #show-stage b{white-space:nowrap}
+ body:not([data-mode=flat]) #main #announce{
+  position:static;order:2;flex-shrink:0;margin:12px 0 4px
+ }
+ body:not([data-mode=flat]) #main footer{position:static;order:3;flex-shrink:0;height:auto;min-height:var(--foot)}
+ #main #announce .actions button{white-space:normal;line-height:1.12;gap:7px;padding-inline:5px}
+ #main #announce .front{padding-block:6px;line-height:1.25}
+ #main .footmode{flex-wrap:wrap}
+ #main :is(button,a):focus-visible{outline-offset:0}
+ .seatPreset{height:auto;min-height:52px;line-height:1.16;padding-block:5px}
+ .seatHead,.playHead{height:auto;min-height:64px}
+ .seatHead h2,.playHead h2{padding-block:4px;text-wrap:balance}
+}
+@media(max-width:360px) and (orientation:portrait){
+ #head .town{display:none}
+ .seatHead h2{font-size:18px}
+ .seatHead h2 small{font-size:11px}
+ #head nav{margin-right:20px}
+}
+@media(max-width:760px) and (orientation:portrait) and (min-height:741px){
+ body:not([data-mode=flat]) #main #announce h1:not(.wrapTitle,.extraLong){font-size:min(11.45vw,58px)}
+}
+@media(max-width:440px) and (orientation:portrait){
+ body:not([data-mode=flat]) #main #browse :is(#show-stage,#guided){flex-shrink:0;padding-inline:1.55vw}
+ body:not([data-mode=flat]) #main #browse #look{padding-inline:1.5vw}
+}
+@media(min-width:500px) and (max-width:720px) and (max-height:540px){
+ #main #address span{max-width:155px;line-height:1.12}
+}

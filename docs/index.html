@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="sreda-release" content="1.0.0-stage.18.4.3">
+<meta name="sreda-release" content="1.0.0-stage.18.4.4">
 <meta name="theme-color" content="#181411">
 <meta name="robots" content="noindex,nofollow">
 <title>Среда 3D · Демонстрация зала в Анапе</title>
@@ -20,8 +20,8 @@
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=4dfc67f3861f">
-<link rel="preload" href="app.js?v=a16d29f71fa0" as="script" fetchpriority="high">
+<link rel="stylesheet" href="style.css?v=9a13833487c4">
+<link rel="preload" href="app.js?v=f7e9d930821f" as="script" fetchpriority="high">
 <link rel="preload" href="assets/SredaDisplay-Regular.woff2" as="font" type="font/woff2" crossorigin>
 
 </head>
@@ -63,13 +63,13 @@
     <button id="top-about" data-do="about">О центре</button>
     <button id="top-contact" data-do="contact">Как добраться</button>
    </nav>
-   <div class="row"><button id="top-tickets" class="pill mainbtn" data-do="tickets"><svg><use href="#ticket"/></svg>Билеты</button>
+   <div class="row"><button id="top-tickets" class="pill ghost" data-do="tickets"><svg><use href="#ticket"/></svg>Билеты</button>
    <button id="top-menu" data-do="menu"><svg><use href="#bars"/></svg>Меню</button></div>
   </header>
   <div id="announce">
 <div class="eyebrow"><svg><use href="#star"/></svg>Ближайший показ</div><h1 class="">Щелкунчик</h1><div class="details"><strong>5 января, 12:00</strong><span>Театр в кино <i></i> 6+ <i></i> 1 ч 35 мин</span></div><p class="flatOnly">Балет Дрезденской оперы о девочке, чей деревянный солдатик оживает в рождественскую ночь.</p><div class="actions"><button id="start" data-do="card" data-id="S01" class="pill mainbtn">Выбрать сеанс<svg><use href="#arrow"/></svg></button><button id="poster" data-do="afisha" class="pill ghost"><svg><use href="#calendar"/></svg>Афиша</button></div><div class="flatOnly mobileLinks"><button id="flat-tick" data-do="tickets"><svg><use href="#ticket"/></svg>Билеты</button><button id="flat-contact" data-do="contact"><svg><use href="#pin"/></svg>Как добраться</button></div><div class="fast front"><b>Демо</b><span>Продажа и регистрация отключены</span></div>
   </div>
-  <div id="browse"><button id="show-stage" data-do="stage"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 2l13 8-13 8z"/></svg>Живая сцена</button><button id="guided" data-do="tour"><svg aria-hidden="true"><use href="#star"/></svg>Экскурсия</button><button id="look" data-do="explore">Осмотреть зал<span><svg><use href="#compass"/></svg></span></button></div>
+  <div id="browse"><button id="show-stage" data-do="stage" aria-label="Живая сцена · Смотреть «Бумажное море»"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 2l13 8-13 8z"/></svg><b>Живая сцена<small class="durationHint">15 секунд</small><small class="printHint">3 картины</small></b></button><button id="guided" data-do="tour"><svg aria-hidden="true"><use href="#star"/></svg>Экскурсия</button><button id="look" data-do="explore">Осмотреть зал<span><svg><use href="#compass"/></svg></span></button></div>
   <footer>
     <button id="address" data-do="contact"><svg><use href="#pin"/></svg><span><b>Как добраться</b>Анапа, улица Ленина, 3</span><svg class="to"><use href="#external"/></svg><svg class="toMob"><use href="#next"/></svg></button>
     <a class="flatOnly phone" href="#contact">Контакты центра</a>
@@ -160,6 +160,6 @@
  return {esc,now,slot,day,date,caption,stamp,duration,status,change,full,sorted,upcoming,feature,hero};
 })();
 </script>
-<script src="app.js?v=a16d29f71fa0"></script>
+<script src="app.js?v=f7e9d930821f"></script>
 </body>
 </html>
