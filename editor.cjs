@@ -39,6 +39,29 @@ function install(stage){
   throw err;
  }
 }
+function preview(old,next){
+ const motif=require('./src/motif.cjs');
+ const when=q=>q.date_local.split('-').reverse().join('.')+' '+q.time_local;
+ const label={listed:'в программе',cancelled:'отменён',closed:'продажи завершены',check:'уточнить в центре'};
+ for(const e of next.events){
+  const was=old.events.find(a=>a.id===e.id);
+  if(JSON.stringify(was)!==JSON.stringify(e)||motif(e)==='house')
+   console.log(e.id,e.title,'·',motif(e)==='house'?'нет афиши, нейтральная обложка':motif(e));
+ }
+ for(const q of next.sessions){
+  const was=old.sessions.find(x=>x.id===q.id);
+  if(JSON.stringify(was)===JSON.stringify(q))continue;
+  const title=next.events.find(e=>e.id===q.event_id).title;
+  const changes=[];
+  if(!was)changes.push('добавлен');
+  else{
+   if(when(was)!==when(q))changes.push('перенос '+when(was)+' →');
+   if(was.participation!==q.participation)changes.push('изменён способ участия');
+   if(was.status!==q.status)changes.push(label[was.status]+' →');
+  }
+  console.log(q.id,title,'·',...changes,when(q),'·',label[q.status]);
+ }
+}
 function run(action,input){
  check((['apply','check'].includes(action)&&input)||(!input&&action==='rollback'),'node editor.cjs check FILE | apply FILE | rollback');
  const current=get(root,source),origin=hash(root);
@@ -68,6 +91,7 @@ function run(action,input){
    const b=spawnSync(process.execPath,['build.cjs'],{cwd:stage,encoding:'utf8'});
    check(b.status===0,b.stderr||'Ошибка сборки');
    console.log('Проверено · событий '+next.events.length+', сеансов '+next.sessions.length);
+   preview(read(current),next);
    if(action==='check')return;
    const after=hash(stage);
    check(after!==origin,'Нет изменений');

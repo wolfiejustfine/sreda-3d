@@ -1,0 +1,56 @@
+{
+  "E01": {
+    "title": "Щелкунчик",
+    "genre": "Театр в кино",
+    "family": false,
+    "motif": "winter"
+  },
+  "E02": {
+    "title": "Я — Сергей Образцов",
+    "genre": "Театр в кино",
+    "family": false,
+    "motif": "puppet"
+  },
+  "E03": {
+    "title": "Большая арка",
+    "genre": "Кино",
+    "family": false,
+    "motif": "arc"
+  },
+  "E04": {
+    "title": "Рождественская история",
+    "genre": "Театр в кино",
+    "family": true,
+    "motif": "paper"
+  },
+  "E05": {
+    "title": "Рождество в русской живописи",
+    "genre": "Лекция",
+    "family": false,
+    "motif": "painting"
+  },
+  "E06": {
+    "title": "Как выучить, а не вечно учить иностранный язык?",
+    "genre": "Лекция",
+    "family": false,
+    "motif": "language"
+  },
+  "E07": {
+    "title": "Мёртвые души",
+    "genre": "Театр в кино",
+    "family": false,
+    "motif": "road"
+  },
+  "E08": {
+    "title": "Тревога и я: кто кого?",
+    "genre": "Лекция",
+    "family": false,
+    "motif": "calm"
+  },
+  "E09": {
+    "title": "Праздничное открытие Культурного центра «Среда»",
+    "genre": "Открытие",
+    "family": false,
+    "motif": "opening"
+  }
+}

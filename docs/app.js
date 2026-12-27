@@ -472,8 +472,163 @@ const tour=(()=>{
  return {html,enter,exit,pause,act,part,report,locate};
 })();
 
+// One finite performance. The same three stops also work as an illustrated
+// programme when WebGL is unavailable. No second canvas, audio or timer.
+const theatre=(()=>{
+ const duration=15,unfolded=3.08;
+ let grip=null;
+ const cues=[
+   [0,'Занавес','Два софита освещают складки красного занавеса.','assets/play-curtain.webp'],
+   [5.8,'Парусник','Белый парусник выходит в море на фоне закатного солнца.','assets/play-sail.webp'],
+   [13.4,'Маяк','Опускаются звёзды и месяц. Маяк на скале освещает парусник.','assets/play-beacon.webp']
+ ];
+ let active=false,playing=false,position=0,frame=0,epoch=0,mode='',cue=-1,automatic=false;
+ const time=x=>'0:'+String(Math.floor(x)).padStart(2,'0');
+ function html(){
+   return '<section class="performance" aria-labelledby="play-name">'+
+     '<div class="playHead">'+btn('return-stage','home',icon('arrow','back')+'В зал')+
+     '<h2 id="play-name" tabindex="-1">Бумажное море</h2>'+btn('poster-stage','afisha','Афиша'+icon('arrow'))+'</div>'+
+     '<div class="playWindow" role="img"><span class="tug-note" hidden>Потяните занавес в сторону</span><img id="play-print" hidden alt=""></div>'+
+     '<div class="playDesk"><div class="playConsole">'+
+     '<div class="showLine"><div class="showLabel">'+star()+'<span>Живая сцена</span></div>'+
+     '<div role="group" class="playCues" aria-label="Выбор картины">'+
+     cues.map((c,i)=>btn('cue-'+i,'cue',c[1],'','data-no="'+i+'"')).join('')+'</div></div>'+
+     '<div class="playTransport">'+btn('curtain-go','perform','Начать')+
+     '<input id="play-time" type="range" min="0" max="15" step="0.05" value="0" aria-label="Ход спектакля">'+
+     '<span class="timeCode" aria-hidden="true"><b id="play-now">0:00</b> / 0:15</span>'+
+     btn('rewind-stage','rewind','<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8.4 8.4 0 1 1 1.8 7M4 4v6h6"/></svg>','','aria-label="Сначала" title="Сначала"')+'</div>'+
+     '<div class="printsOnly">Три картины спектакля · Без 3D</div><div id="play-status" class="sr" role="status"></div></div></div></section>';
+ }
+ function display(force=false){
+   const index=position<2.1?0:position<8.64?1:2;
+   if(force||index!==cue){
+     cue=index;
+     const c=cues[cue];
+     $$('.playCues button').forEach((el,i)=>el.setAttribute('aria-pressed',String(i===cue)));
+     $('.playWindow').setAttribute('aria-label',c[2]);
+     const photo=$('#play-print');photo.hidden=mode!=='flat';
+     if(!photo.hidden)photo.src=c[3];
+   }
+   const canPull=mode==='live'&&(!!grip||position<unfolded);
+   $('.playWindow').classList.toggle('movable',canPull);
+   $('.tug-note').hidden=!canPull||!!grip||playing||position>.5;
+   const field=$('#play-time');
+   field.value=position;field.style.setProperty('--pos',position/duration*100+'%');
+   const now=time(position);
+   if($('#play-now').textContent!==now)$('#play-now').textContent=now;
+   field.setAttribute('aria-valuetext',now+' из 0:15');
+   if(force){
+     const label=playing?'Пауза':position===duration?'Повторить':position===0?'Начать':'Продолжить';
+     const run=$('#curtain-go');run.disabled=mode!=='live';
+     run.innerHTML='<svg viewBox="0 0 20 20" aria-hidden="true"><path d="'+(playing?'M4 3h4v14H4zM12 3h4v14h-4z':'M4 2l13 8-13 8z')+'"/></svg>'+label;
+     $('#play-status').textContent=playing?'Идёт спектакль':position===duration?'Конец спектакля':cues[cue][2];
+   }
+ }
+ function render(force=false){
+   display(force);
+   if(mode==='live')view.perform(position,playing||!!grip);
+ }
+ function tick(stamp){
+   if(!active||!playing)return;
+   if(!epoch)epoch=stamp-position*1000;
+   position=Math.min(duration,Math.max(0,(stamp-epoch)/1000));
+   if(position===duration){pause();return}
+   render();
+   if(playing)frame=requestAnimationFrame(tick);
+ }
+ function pause(){
+   automatic=false;
+   if(!playing&&!grip)return;
+   grip=null;
+   playing=false;cancelAnimationFrame(frame);render(true);
+ }
+ function play(){
+   if(!active||mode!=='live'||document.hidden)return;
+   grip=null;cancelAnimationFrame(frame);
+   if(position===duration)position=0;
+   epoch=0;playing=true;render(true);
+   if(playing)frame=requestAnimationFrame(tick);
+ }
+ function seek(next){
+   grip=null;automatic=false;cancelAnimationFrame(frame);playing=false;
+   position=Math.max(0,Math.min(duration,next));
+   render(true);
+ }
+ function sync(){
+   if(!active)return;
+   if(mode!==body.dataset.mode){
+     mode=body.dataset.mode;
+     if(mode==='flat'){
+       grip=null;automatic=false;playing=false;cancelAnimationFrame(frame);
+       position=cues[cue<0?1:cue][0];
+     }
+     if(mode==='live'&&automatic&&!quiet&&!document.hidden)play();
+     else render(true);
+   }
+   if(quiet&&automatic)pause();
+ }
+ // The cloth itself is a second handle for the first 3.08 seconds.
+ // Releasing either leaf holds the exact pose, even with reduced motion.
+ function connectCloth(){
+   const cloth=$('.playWindow');
+   cloth.addEventListener('pointerdown',e=>{
+     if(e.button!==0||!e.isPrimary||grip||position>=unfolded||mode!=='live')return;
+     const r=cloth.getBoundingClientRect();
+     const scale=Math.min(r.width/7.6,r.height/4.59);
+     if(Math.abs(e.clientY-r.y-r.height/2)>2.58*scale||Math.abs(e.clientX-r.x-r.width/2)>4.12*scale)return;
+     cloth.setPointerCapture(e.pointerId);
+     grip={id:e.pointerId,x:e.clientX,scale:2.23*scale,at:position,dir:0};
+     automatic=playing=false;cancelAnimationFrame(frame);
+     display(true);
+   });
+   function drag(e){
+     if(!grip||grip.id!==e.pointerId)return;
+     const dx=e.clientX-grip.x;
+     if(!grip.dir&&Math.abs(dx)<3)return;
+     if(!grip.dir)grip.dir=Math.sign(dx);
+     position=Math.max(0,Math.min(unfolded,grip.at+dx*grip.dir*unfolded/grip.scale));
+   }
+   cloth.addEventListener('pointermove',e=>{
+     if(!grip||grip.id!==e.pointerId)return;
+     drag(e);cancelAnimationFrame(frame);
+     frame=requestAnimationFrame(()=>{if(active&&grip)render()});
+   });
+   cloth.addEventListener('pointerup',e=>{if(grip?.id===e.pointerId){drag(e);pause()}});
+   for(const name of ['pointercancel','lostpointercapture']){
+     cloth.addEventListener(name,e=>{if(grip?.id===e.pointerId)pause()});
+   }
+ }
+ function enter(){
+   active=true;position=quiet||body.dataset.mode==='flat'?cues[1][0]:0;
+   automatic=!quiet&&!document.hidden;mode='';cue=-1;
+   connectCloth();
+   $('#play-time').addEventListener('input',e=>seek(e.target.valueAsNumber));
+   sync();
+ }
+ function exit(){grip=null;active=playing=automatic=false;cancelAnimationFrame(frame);mode=''}
+ function act(action,el){
+   if(!active)return false;
+   if(action==='perform'){automatic=false;if(playing)pause();else play()}
+   else if(action==='rewind'){seek(0);play()}
+   else if(action==='cue')seek(cues[Number(el.dataset.no)][0]);
+   else return false;
+   return true;
+ }
+ document.addEventListener('keydown',e=>{
+   if(!active||e.defaultPrevented||e.metaKey||e.altKey||e.ctrlKey||(e.target.matches('input')&&e.key!==' '))return;
+   if(e.key===' '&&!e.target.closest('button')&&mode==='live'){
+     e.preventDefault();if(!e.repeat)$('#curtain-go').click();
+   }else if(['ArrowRight','ArrowLeft'].includes(e.key)){
+     e.preventDefault();if(!e.repeat)seek(cues[(cue+(e.key==='ArrowRight'?1:2))%3][0]);
+   }
+ });
+ window.addEventListener('blur',pause);window.addEventListener('pagehide',pause);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
+ return {html,enter,exit,sync,act,pause,report:()=>({active,playing,position,mode,cue})};
+})();
+
 const timings={afisha:null,first3d:null,instances:0};
-const diagnostic=()=>({...timings,tour:tour.report(),release:$('meta[name="sreda-release"]').content,sound:roomAudio.report(),lighting:climate(),intro:{...intro},mode:body.dataset.mode,page:s.page,place:placeOf(s),date:s.sel,error:failed,quiet,passage:passage.report(),scene:view?.obs()});
+const diagnostic=()=>({...timings,stage:theatre.report(),tour:tour.report(),release:$('meta[name="sreda-release"]').content,sound:roomAudio.report(),lighting:climate(),intro:{...intro},mode:body.dataset.mode,page:s.page,place:placeOf(s),date:s.sel,error:failed,quiet,passage:passage.report(),scene:view?.obs()});
 Object.defineProperty(window,'sredaStatus',{value:diagnostic});
 const keys=entries.map(([key])=>key);
 const linkTo=state=>state.page==='about'&&state.book!=='mission'?'#about/'+state.book:state.page==='card'?(state.directEvent?'#event/'+state.directEvent:'#session/'+state.sel):state.page==='times'?'#tickets':'#'+state.page;
@@ -494,7 +649,7 @@ function fromURL(){
   if(byId(id))return {...base,page:'card',sel:id};
   if(/^(session|event)(\/|$)/.test(fragment))return {...base,page:'afisha',missing:true};
   const page=fragment==='tickets'?'times':
-    [...keys,'tour','times','lectures','menu','explore','foyer'].includes(fragment)?fragment:'home';
+    [...keys,'stage','tour','times','lectures','menu','explore','foyer'].includes(fragment)?fragment:'home';
   return {...base,page,sel:['talk','family'].includes(page)?lead(page):'',startHome:page==='home'};
 }
 const owns=entry=>entry?.sreda===11&&entry.version===version&&location.hash===linkTo(entry);
@@ -595,7 +750,7 @@ function modes(){
   introControl();
   const mode=flat||failed?'flat':loaded?'live':'loading';
   body.dataset.mode=mode;body.dataset.motion=quiet?"still":"live";
-  roomAudio.sync();stillFrame();planAir();tour.locate();
+  roomAudio.sync();stillFrame();planAir();tour.locate();theatre.sync();
  if(mode!=='live')hover(null);
   if(mode!=='live'&&$('.shelfTags,.doorTag'))$('.shelfTags,.doorTag').hidden=true;
   $$('.switch').forEach(el=>{
@@ -625,7 +780,7 @@ const routeLink=(id,key,text,css='',attr='')=>
  '<a id="'+id+'" href="#'+key+'" data-do="'+key+'" class="'+css+'" '+attr+'>'+text+'</a>';
 function menu(){
  return '<div class="curtain"></div>'+panel('<div class="panelNav">'+btn('m-home','home',icon('arrow','back')+'В зал')+close()+'</div>'+
-  headline('Меню')+btn('menu-tour','tour',star()+'Три звезды · Экскурсия'+icon('arrow'),'goTour')+'<nav class="sections" aria-label="Разделы">'+entries.map(([key,obj,title])=>
+  headline('Меню')+btn('menu-stage','stage',star()+'Живая сцена · Бумажное море'+icon('arrow'),'goTour')+btn('menu-tour','tour',star()+'Три звезды · Экскурсия'+icon('arrow'),'goTour')+'<nav class="sections" aria-label="Разделы">'+entries.map(([key,obj,title])=>
     routeLink('menu-'+key,key,'<small>'+num(key)+'</small><span>'+title+'</span><em>'+obj+'</em>'+icon('next'))).join('')+
   '</nav><div class="sideModes"><div class="eyebrow">Звук и изображение</div>'+btn('m-sound','sound','<i></i>Звук зала','switch','role="switch" aria-checked="false"')+switches('m')+btn('replay','replay',icon('compass')+'Смотреть вступление','again')+'</div>'+meta(),'menu');
 }
@@ -726,16 +881,35 @@ function hover(key,pt){
  hint.style.top=(pt.y>190?pt.y-hint.offsetHeight-25:pt.y+25)+'px';
 }
 function camera(){
+ if(s.page==='stage')return 'LIVE';
  if(s.page==='tour')return tour.part().cam;
  if(s.page==='foyer')return 'F';
  return {afisha:'ST',cinema:'K3',talk:'K2',about:'F4',family:'F5',tickets:'F6',contact:'F7'}[placeOf(s)]||'K1';
 }
 const joinMeta=e=>'<div class="facts">'+safe(e.genre)+' <i></i> '+e.age_min+'+ <i></i> '+duration(e)+'</div>';
 const choose=(sid,label='Выбрать сеанс')=>btn('continue','card',label+icon('arrow'),'pill olive full','data-id="'+sid+'"');
-const moved=a=>a.old_slot&&a.old_slot!==F.slot(a)?'<p class="moved">Перенос с '+F.stamp(a.old_slot.slice(0,10))+' в '+a.old_slot.slice(11)+'. Новое время — '+date(a)+'.</p>':'';
+// Poster miniatures contain no dates or lettering. They also work offline.
+const prints={
+ winter:['#183251','#719bbc','#ffe3aa','<circle cx="32" cy="33" r="22" fill="currentColor"/><path d="M25 14h14l3 15H22zM21 31h22v3H21zM20 70l3-20 9-5 9 5 3 20z" fill="#aa4737"/><path d="M25 34v9l7 5 7-5v-9M22 30h20M25 23h14M32 50v18M26 56h12M26 61h12" stroke="#ffe3aa" stroke-width="2"/><circle cx="29" cy="38" r="1.5"/><circle cx="35" cy="38" r="1.5"/>'],
+ puppet:['#813423','#282029','#ffc783','<path d="M13 21l38-9M19 11l25 12M14 21l3 32M32 17v18M50 13l-2 28" stroke="currentColor" stroke-width="1.5"/><circle cx="32" cy="40" r="8" fill="currentColor"/><path d="M23 38l4-16 13 13zM19 66l12-20 8 2 6 18z"/><path d="M17 51l14 3 10-1 7-11M26 64l-7 7M38 64l6 8" stroke="currentColor" stroke-width="4"/>'],
+ arc:['#95bdc6','#1b3946','#fff0ca','<circle cx="40" cy="26" r="14" fill="currentColor"/><path d="M10 62V20L41 9v49l-6 2V23L16 29v34z"/><path d="M41 9l13 12v41l-13-4zM16 29l8 5v25l-8 4z" fill="#faf0db"/><path d="M12 67l40-3M18 71l29-2" stroke="#1b3946"/>'],
+ paper:['#406455','#973d30','#ffdfa0','<path d="M9 34q13-4 23 5 10-9 23-5v26q-13-3-23 5-11-8-23-5z" fill="currentColor"/><path d="M32 14l3 8 9 1-7 6 2 9-7-5-7 5 2-9-7-6 9-1zM31 43h2v20h-2z"/><path d="M14 42l11 4M14 49l11 4M50 42l-11 4M50 49l-11 4" stroke="#a27940"/>'],
+ painting:['#482840','#a55241','#ffe0a2','<path d="M12 67V34a20 20 0 0 1 40 0v33z" stroke="currentColor" stroke-width="2"/><circle cx="32" cy="36" r="12" fill="currentColor"/><path d="M17 64Q32 17 47 64Z"/><path d="M11 68l18-21 17 13 7 8Z" fill="#233b46"/>'],
+ language:['#304648','#d26749','#ffebbf','<path d="M9 19h36v22H27L16 50v-9H9z" fill="currentColor"/><path d="M24 39h31v22h-8v8l-10-8H24z"/><path d="M16 31h21" stroke="#304648" stroke-width="3"/><path d="M31 49h17m-17 5h10" stroke="currentColor" stroke-width="2"/>'],
+ road:['#562d2a','#20272b','#fbc276','<circle cx="32" cy="31" r="17" fill="currentColor"/><path d="M4 48l16-10 15 6 14-9 14 12v31H4z"/><path d="M32 43Q57 49 35 56T48 72H16Q7 63 29 56T32 43" fill="currentColor"/>'],
+ calm:['#103c43','#8fcabc','#ffdb9c','<circle cx="32" cy="40" r="22" stroke="currentColor" stroke-width="1.5" fill="none"/><circle cx="32" cy="40" r="16" stroke="currentColor" fill="none"/><path d="M5 41q9-22 26 0t28 0" fill="none" stroke="#a8d7c6" stroke-width="3"/><circle cx="32" cy="40" r="6" fill="currentColor"/>'],
+ opening:['#254c45','#ac4d36','#ffe6ab','<path d="M11 69V29L32 14l21 15v40H40V34H24v35z" fill="currentColor"/><path d="M24 34l13 7v32l-13-4z"/><circle cx="34" cy="54" r="2" fill="currentColor"/>'],
+ house:['#543631','#eac98e','#eac98e','<path d="M32 14L36 34 52 24 40 40 53 53 36 46 32 67 28 46 11 53 24 40 12 24 28 34Z"/>']
+};
+function printMark(e){
+ const [bg,ink,light,shape]=prints[e.motif]||prints.house;
+ return '<svg class="printMark" aria-hidden="true" viewBox="0 0 64 80" data-motif="'+e.motif+'" style="color:'+light+'"><rect width="64" height="80" fill="'+bg+'"/><g fill="'+ink+'">'+shape+'</g><rect x="4" y="4" width="56" height="72" fill="none" stroke="currentColor" stroke-width=".8" opacity=".65"/></svg>';
+}
+
+const moved=a=>a.status!=='cancelled'&&a.old_slot&&a.old_slot!==F.slot(a)?'<p class="moved">Перенос с '+F.stamp(a.old_slot.slice(0,10))+' в '+a.old_slot.slice(11)+'. Новое время — '+F.full(a)+'.</p>':'';
 const sign=q=>q.participation==='free_registration'?'Бесплатная регистрация':'По билету';
 const repeated=q=>sessions.some(other=>other.event_id===q.event_id&&other.id!==q.id);
-const warning=q=>repeated(q)?'В Timepad потребуется повторно выбрать эту дату.':'Время указано по Анапе.';
+const warning=q=>repeated(q)?'Timepad откроет все даты события. Выберите ещё раз '+day(q)+' в '+q.time_local+'.':'Время указано по Анапе.';
 const review=$('#review');
 const closeReview=()=>{if(review.open)review.close()};
 function showReview(){
@@ -745,7 +919,7 @@ function showReview(){
  const free=q.participation==='free_registration';
  $('.review-kind').textContent=free?'Бесплатная регистрация':'Платный показ';
  $('#review-title').textContent=event(q).title;
- $('.review-slot').textContent=day(q)+' '+q.date_local.slice(0,4)+' · '+q.time_local;
+ $('.review-slot').textContent=F.full(q);
  $('.review-venue').textContent=q.venue;
  $('.review-note').textContent=warning(q);
  $('.review-block').textContent=free?'Запись отключена. Регистрация не создана.':'Продажа отключена. Места не забронированы.';
@@ -762,8 +936,12 @@ review.addEventListener('click',ev=>{
 function ticket(q){
   const free=q.participation==='free_registration',status=F.status(q);
   const lead=moved(q)+'<div class="demo"><i></i>Демонстрация · '+(free?'запись отключена':'продажа отключена')+'</div>';
-  if(status)return lead+'<p class="unavailable" role="status">'+status+' · '+date(q)+'</p>'+
+  if(status){
+   const next=F.upcoming(sessions).find(t=>t.event_id===q.event_id&&!F.status(t));
+   return lead+'<p class="unavailable" role="status">'+status+' · '+F.full(q)+'</p>'+
+    (next?btn('next-show','date','Другой сеанс · '+date(next)+icon('arrow'),'textLink','data-id="'+next.id+'"'):'')+
     btn('check-contact','contact','Связаться с центром','pill olive full');
+  }
   return lead+'<div class="confirm" aria-live="polite"><strong>Вы выбрали '+date(q)+'.</strong> <span>'+warning(q)+'</span></div>'+
    '<p class="network" role="status" hidden>Нет соединения. Выбранная дата сохранена. Контакты центра доступны ниже.</p>'+
    btn('preview-choice','review',(free?'Регистрация':'Билет')+' · демо'+icon('ticket'),'pill olive full','aria-haspopup="dialog"')+
@@ -778,8 +956,8 @@ function card(){
  const q=byId(s.sel),e=event(q), dates=sessions.filter(a=>a.event_id===q.event_id);
  const long=e.title.length>20,years=new Set(dates.map(a=>a.date_local.slice(0,4)));
  const rows=dates.map(a=>btn('date-'+a.id,'date','<span class="radio">'+icon('check')+'</span>'+
-   '<b>'+day(a)+(years.size>1?' '+a.date_local.slice(0,4):'')+'</b><span>'+(F.status(a)||(a===q?'Выбрано':week(a)))+'</span><strong>'+a.time_local+'</strong>','date'+(F.status(a)?' muted':''),'data-id="'+a.id+'" aria-pressed="'+(a===q)+'"')).join('');
- return top('poster')+panel(backline(true)+'<div class="eyebrow type">'+safe(e.caption||e.genre)+'</div>'+
+   '<b>'+day(a)+(years.size>1?' '+a.date_local.slice(0,4):'')+'</b><span>'+(F.change(a)||(a===q?'Выбрано':week(a)))+'</span><strong>'+a.time_local+'</strong>','date'+(F.status(a)?' muted':''),'data-id="'+a.id+'" aria-pressed="'+(a===q)+'"')).join('');
+ return top('poster')+panel(backline(true)+'<div class="eyebrow type">'+printMark(e)+safe(e.caption||e.genre)+'</div>'+
    headline(safe(e.title),'class="'+(long?'long':'')+'"')+joinMeta(e)+(e.speaker?'<p class="speaker">'+safe(e.speaker)+' · '+sign(q)+'</p>':'')+
    '<p class="desc">'+safe(e.description)+'</p><div class="month"><b>'+period(dates)+'</b><span>Время Анапы</span></div>'+
    '<div class="dates">'+rows+'</div>'+ticket(q)+
@@ -828,18 +1006,28 @@ function alternative(all){
    '<strong>'+safe(event(q).title)+'</strong><span>'+date(q)+' · '+safe(event(q).genre)+' · '+event(q).age_min+'+</span>','suggest','data-id="'+q.id+'"'):
     '<p>Подходящих по возрасту показов пока нет.</p>')+'</div>';
 }
+function changes(){
+ if(!['afisha','times'].includes(s.page))return '';
+ const at=F.now();
+ const changed=sessions.filter(q=>F.slot(q)>at&&(q.status==='cancelled'||q.old_slot)&&
+   matches(q)&&(!s.day||q.date_local===s.day||q.old_slot.slice(0,10)===s.day));
+ if(!changed.length)return '';
+ return '<details class="changes"><summary>Изменения в афише · '+changed.length+'</summary>'+
+  changed.map(q=>btn('change-'+q.id,'card','<span><b>'+safe(event(q).title)+'</b><small>'+
+   (q.status==='cancelled'?'Сеанс отменён · ':'Перенос · ')+F.full(q)+'</small></span>'+icon('next'),'changeLine','data-id="'+q.id+'"')).join('')+'</details>';
+}
 function list(){
  const title={afisha:'Афиша',cinema:'Кино и театр в кино',times:'Билеты',lectures:'Лекции и встречи'}[s.page];
  const all=pool(),src=all.filter(a=>(!s.day||a.date_local===s.day)&&matches(a));
- if(!all.length)return top()+panel(backline()+headline(title)+blank()+foot(),'programme');
+ if(!all.length)return top()+panel(backline()+headline(title)+changes()+blank()+foot(),'programme');
  let current='',rows='';
  for(const a of src){
   const e=event(a),chosen=s.sel===a.id;
   if(!s.day&&a.date_local!==current){
     current=a.date_local;rows+='<h3 class="day">'+day(a)+' · '+week(a)+'</h3>';
   }
-  rows+=btn('row-'+a.id,'card','<span><span class="line"><strong>'+a.time_local+'</strong><span>'+e.age_min+'+</span>'+
-    (chosen?'<b>'+icon('check')+'Выбрано</b>':'')+'</span><span class="row-title">'+safe(e.title)+'</span><span class="category">'+safe(e.genre)+(a.participation==='free_registration'?' · Бесплатная регистрация':'')+(a.old_slot&&a.old_slot!==F.slot(a)?' · Перенос':'')+(F.status(a)?' · '+F.status(a):'')+'</span></span>'+icon('next'),'entry '+(chosen?'chosen':''),'data-id="'+a.id+'"' );
+  rows+=btn('row-'+a.id,'card',printMark(e)+'<span><span class="line"><strong>'+a.time_local+'</strong><span>'+e.age_min+'+</span>'+
+    (chosen?'<b>'+icon('check')+'Выбрано</b>':'')+'</span><span class="row-title">'+safe(e.title)+'</span><span class="category">'+safe(e.genre)+(a.participation==='free_registration'?' · Бесплатная регистрация':'')+(F.change(a)?' <b class="notice">'+F.change(a)+'</b>':'')+'</span></span>'+icon('next'),'entry '+(chosen?'chosen':''),'data-id="'+a.id+'"' );
 
  }
  const count=new Set(src.map(a=>a.event_id)).size;
@@ -848,7 +1036,7 @@ function list(){
  return top()+panel(backline()+headline(title)+(s.missing?'<p role="status" class="moved">По этой ссылке показ не найден. Выберите сеанс из афиши или уточните дату в центре.</p>'+btn('unknown-contact','contact','Контакты центра','textLink'):'')+(s.page==='times'?'<p>Выберите сеанс для просмотра. В демо нет продажи и регистрации.</p>':'')+
   '<div class="month dateHead"><b>'+period(all)+'</b>'+toggle+'</div>'+filters()+(s.calendar?calendar(all):'')+
   '<div class="tally"><span role="status">Событий '+count+' · Сеансов '+src.length+'</span>'+((s.day||s.genre||s.age)?reset:'<small>Время Анапы</small>')+'</div>'+
-  '<div id="list">'+(rows||alternative(all))+'</div>'+foot(),'programme');
+  changes()+'<div id="list">'+(rows||alternative(all))+'</div>'+foot(),'programme');
 }
 function talk(){
  const a=byId(s.sel);
@@ -857,7 +1045,7 @@ function talk(){
  return top('poster')+'<div class="talkTitle">'+star()+'Лекции и встречи</div>'+panel(backline()+
  '<div class="eyebrow">'+safe(e.genre)+' · '+e.age_min+'+ · '+duration(e)+'</div>'+headline(safe(e.title))+
  '<dl>'+(e.speaker?'<dt>Ведущая</dt><dd>'+safe(e.speaker)+'</dd>':'')+'<dt>Участие</dt><dd>'+sign(a)+'</dd></dl>'+
- '<div class="talkAct"><strong>'+date(a)+'</strong>'+choose(a.id)+'</div>'+btn('all-lectures','lectures','Все лекции'+icon('arrow'),'textLink')+meta(),'talk');
+ '<div class="talkAct"><strong>'+(F.change(a)?F.change(a)+' · ':'')+date(a)+'</strong>'+choose(a.id,F.status(a)?'Подробнее':'Выбрать сеанс')+'</div>'+btn('all-lectures','lectures','Все лекции'+icon('arrow'),'textLink')+meta(),'talk');
 }
 const links=JSON.parse($('#centre').textContent);
 const address='Анапа, улица Ленина, 3';
@@ -968,7 +1156,7 @@ function family(){
  const e=event(a),times=eligible.filter(q=>q.event_id===a.event_id);
  const choices=[...new Set(eligible.map(q=>q.event_id))].filter(id=>id!==e.id).map(id=>eligible.find(q=>q.event_id===id));
  const dates=times.map(q=>btn('family-'+q.id,'family-date','<span>'+day(q)+'</span><strong>'+q.time_local+'</strong>'+
-   (F.status(q)?'<small>'+F.status(q)+'</small>':''),'sessionSlip','aria-pressed="'+(a===q)+'" data-id="'+q.id+'"')).join('');
+   (F.change(q)?'<small>'+F.change(q)+'</small>':''),'sessionSlip','aria-pressed="'+(a===q)+'" data-id="'+q.id+'"')).join('');
  return top('poster')+panel(head+headline(safe(e.title))+
   '<div class="facts"><b>'+safe(e.caption||e.genre)+'</b> <i></i> '+e.age_min+'+ <i></i> '+duration(e)+'</div><p class="kidDesc">'+safe(e.description)+'</p>'+
   '<div class="month"><b>'+period(times)+'</b><span>Время Анапы</span></div><div class="sessionList" role="group" aria-label="Выберите время">'+dates+'</div>'+
@@ -993,18 +1181,17 @@ function contact(){
 // Programme art is local to this edition. Unknown events use the house emblem.
 // No network address can enter the renderer via programme JSON.
 const plates={
-  E01:['Щелкунчик','winter','assets/winter.webp',[108,159,218]],
-  E02:['Я — Сергей Образцов','puppet','assets/plate-puppet.webp',[237,115,74]],
-  E03:['Большая арка','arc','assets/plate-arc.webp',[139,182,205]],
-  E07:['Мёртвые души','road','assets/plate-road.webp',[237,170,102]],
-  E09:['Праздничное открытие Культурного центра «Среда»','opening','assets/plate-opening.webp',[108,186,154]]
+  winter:['winter','assets/winter.webp',[108,159,218]],
+  puppet:['puppet','assets/plate-puppet.webp',[237,115,74]],
+  arc:['arc','assets/plate-arc.webp',[139,182,205]],
+  road:['road','assets/plate-road.webp',[237,170,102]],
+  opening:['opening','assets/plate-opening.webp',[108,186,154]]
 };
-const house=['','house','assets/plate-house.webp',[227,176,112]];
+const house=['house','assets/plate-house.webp',[227,176,112]];
 function artwork(){
- const q=byId(s.sel),e=q&&event(q);
- const a=e&&s.page==='card'&&Object.hasOwn(plates,e.id)?plates[e.id]:null;
- const [,key,src,tone]=a&&a[0]===e.title?a:house;
- const topic=s.page!=='tour'&&e&&camera()==='K2'?({E05:1,E06:2,E08:3})[e.id]||0:0;
+ const q=byId(s.sel),motif=q&&event(q).motif;
+ const [key,src,tone]=s.page==='card'&&plates[motif]||house;
+ const topic=s.page!=='tour'&&camera()==='K2'?({painting:1,language:2,calm:3})[motif]||0:0;
  return {key,src,tone,topic};
 }
 const stills={
@@ -1023,7 +1210,7 @@ $('#still').addEventListener('error',()=>{
  // Keep the original cover on a lost connection, and retry on the next visit.
  const im=$('#still');
  if(im.classList.contains('programmePrint')&&im.dataset.view&&!im.dataset.view.endsWith('house')){
-   im.dataset.view='K3house';im.src=house[2];return;
+   im.dataset.view='K3house';im.src=house[1];return;
  }
  $('#still').hidden=true;delete $('#still').dataset.view;
 });
@@ -1183,7 +1370,7 @@ function planAir(){
  if(airFrame)cancelAnimationFrame(airFrame);
  airFrame=0;
  const remove=()=>{air.replaceChildren();delete air.dataset.pose};
- if(quiet||document.hidden||body.dataset.mode!=='live'||!view||s.page==='tour'||s.page==='menu'||intro.phase==='playing'){remove();return}
+ if(quiet||document.hidden||body.dataset.mode!=='live'||!view||s.page==='tour'||s.page==='stage'||s.page==='menu'||intro.phase==='playing'){remove();return}
  airFrame=requestAnimationFrame(()=>{
   airFrame=0;
   if(quiet||document.hidden||body.dataset.mode!=='live'||!view||intro.phase==='playing'){remove();return}
@@ -1235,7 +1422,7 @@ const defaultDesc=$('meta[name="description"]').content;
 const baseURL=$('link[rel="canonical"]')?.href;
 function pageTitle(home){
  const q=s.page==='card'?byId(s.sel):null;
- const stamp=q&&!s.directEvent?' · '+day(q)+' '+q.date_local.slice(0,4)+' · '+q.time_local:'';
+ const stamp=q&&!s.directEvent?' · '+(F.change(q)?F.change(q)+' · ':'')+F.full(q):'';
  const name=route.querySelector('h2')?.textContent||'Среда';
  document.title=home?'Среда 3D · Демонстрация зала в Анапе':'Демо · '+name+stamp+' · Среда в Анапе';
  const desc=q?[F.status(q),event(q).genre,event(q).age_min+'+','Демо без продажи и регистрации',event(q).description].filter(Boolean).join(' · '):defaultDesc;
@@ -1249,18 +1436,19 @@ function pageTitle(home){
 function paint(restore=false,stay=''){
  closeReview();if(album.open)album.close();
  const home=s.page==='home';
- tour.exit();
+ tour.exit();theatre.exit();
  hover(null);
  body.dataset.place=placeOf(s);
  body.dataset.page=s.page;body.dataset.cam=camera();
 
  main.hidden=!home;route.hidden=home;
  const oldTop=stay?scroller().scrollTop:0;
- route.innerHTML=home?'':s.page==='tour'?tour.html():s.page==='menu'?menu():s.page==='explore'||s.page==='foyer'?explore(s.page==='foyer'):
+ route.innerHTML=home?'':s.page==='stage'?theatre.html():s.page==='tour'?tour.html():s.page==='menu'?menu():s.page==='explore'||s.page==='foyer'?explore(s.page==='foyer'):
   listPages.includes(s.page)?list():s.page==='talk'?talk():s.page==='family'?family():s.page==='contact'?contact():s.page==='about'?about():card();
  if(!home)route.insertAdjacentHTML('beforeend',navigatorBar(placeOf(s)));
  if(s.page==='tour'){roomAudio.change();modes();tour.enter(restore)}
  else{pageTitle(home);modes();show3d();network();settle();roomAudio.change()}
+ if(s.page==='stage')theatre.enter();
  if(home&&replay){
    replay=false;
    if(view&&loaded&&!flat&&!failed&&!quiet)beginIntro(true);
@@ -1321,7 +1509,7 @@ async function init(){
    const keepFrame=navigator.vendor==='Apple Computer, Inc.';
    const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'high-performance',preserveDrawingBuffer:keepFrame});
    if(!gl)throw Error('WebGL 2 недоступен');
-   const {makeView}=await import('./scene.js?v=17');
+   const {makeView}=await import('./scene.js?v=181');
    if(flat)return;
    view=await makeView(canvas,gl,{onPose:roomAudio.track,detailClick,onIntro,hover,settled:settle,change:(key,el)=>go(key,el),failed:failure,ready:()=>{failed='';reveal();modes()}});
    timings.instances++;
@@ -1332,7 +1520,7 @@ async function init(){
 function toggleMotion(value,manual=true){
  if(manual){manualQuiet=value;pref.set('still',value)}
  quiet=manualQuiet||motionPref.matches;
- if(quiet)endIntro('reduced');
+ if(quiet){endIntro('reduced');theatre.pause()}
  modes();show3d(quiet);planAir();
 }
 motionPref.addEventListener('change',ev=>toggleMotion(ev.matches,false));
@@ -1352,7 +1540,7 @@ document.addEventListener('click',ev=>{
  }
  if(!el)return;
  const act=el.dataset.do;
- if(tour.act(act,el))return;
+ if(theatre.act(act,el)||tour.act(act,el))return;
  switch(act){
    case 'permalink':location.hash=el.dataset.id;break;
    case 'book':readChapter(el.dataset.id,el);break;
@@ -1366,7 +1554,7 @@ document.addEventListener('click',ev=>{
    case 'back':back();break;
    case 'home':endIntro('choice');if(s.page!=='home')hall();break;
    case 'poster':programme(el);break;
-   case 'date':s.directEvent='';s.sel=el.dataset.id;save();paint(false,el.id);break;
+   case 'date':s.directEvent='';s.sel=el.dataset.id;save();paint(false,'date-'+s.sel);break;
    case 'copy':copy();break;
    case 'sound':roomAudio.toggle();break;
    case 'motion':toggleMotion(!quiet);break;
@@ -1420,7 +1608,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){endIntro('
 window.addEventListener('pagehide',()=>endIntro('hidden'));
 let visibleSlots;
 function refresh(force=false){
-  const token=available().map(a=>a.id).join(',');
+  const at=F.now(),token=sessions.filter(q=>F.slot(q)>at).map(a=>a.id).join(',');
   if(!force&&visibleSlots===token)return;
   const initial=visibleSlots===undefined;
   visibleSlots=token;
@@ -1428,7 +1616,7 @@ function refresh(force=false){
   $('#announce').innerHTML=F.hero(program);
   if(['talk','family'].includes(s.page))s.sel=lead(s.page,s.sel,s.familyAge);
   if(s.directEvent)s.sel=primary(sessions.filter(q=>q.event_id===s.directEvent))||s.sel;
-  if(!initial){save();if(s.page!=='tour')paint(true)}
+  if(!initial){save();if(!['stage','tour'].includes(s.page))paint(true)}
 }
 refresh();
 setInterval(()=>{if(!document.hidden)refresh()},15000);

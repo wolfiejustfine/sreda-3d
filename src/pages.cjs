@@ -31,7 +31,7 @@ function pages(d,legacy,at,dir){
   const html=['<!doctype html><html lang="ru"><head><meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width,initial-scale=1">',
     '<meta name="robots" content="noindex,nofollow">',
-    '<meta name="sreda-release" content="1.0.0-stage.17">',head(title,desc,canonical),
+    '<meta name="sreda-release" content="1.0.0-stage.18.1">',head(title,desc,canonical),
     '<style>body{background:#211916;color:#fff4db;font:1.15rem/1.5 system-ui;margin:9vh auto;max-width:38em;padding:1.25rem}h1{font:2rem Georgia,serif}a{color:#f5dc8c;padding:.6em 0;display:block}</style>',
     '</head><body><main><h1>'+esc(title)+'</h1><p>'+esc(desc)+'</p>',
     '<p>Анапа, улица Ленина, 3. Вход со стороны ресторана «Луи Пастер».</p>',
@@ -40,13 +40,13 @@ function pages(d,legacy,at,dir){
     '<script>location.replace('+JSON.stringify(href)+')</script></body></html>'].join('\n');
   out.set(route,html);
  }
- const full=q=>F.day(q)+' '+q.date_local.slice(0,4)+' · '+q.time_local;
+ const full=F.full;
  for(const e of d.events){
   add('event/'+e.id+'/','event/'+e.id,'Демо · '+e.title+' · Среда в Анапе',e.genre+' · '+e.age_min+'+. '+plain+' '+e.description);
  }
  for(const q of d.sessions){
   const e=d.events.find(e=>e.id===q.event_id);
-  const title='Демо · '+e.title+' · '+full(q)+' · Среда в Анапе';
+  const title='Демо · '+(F.change(q,at)?F.change(q,at)+' · ':'')+e.title+' · '+full(q)+' · Среда в Анапе';
   const notice=[F.status(q,at),q.old_slot?'Перенос с '+F.stamp(q.old_slot.slice(0,10))+' в '+q.old_slot.slice(11):''].filter(Boolean).join('. ');
   const desc=(notice?notice+'. ':'')+e.genre+' · '+e.age_min+'+. '+plain+' '+e.description;
   const key='session/'+q.id;

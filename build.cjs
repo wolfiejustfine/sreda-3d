@@ -5,13 +5,15 @@ require('./src/format.js');
 const F=globalThis.SredaProgram;
 const d=JSON.parse(read('src/program.json'));
 require('./src/validate.cjs')(d);
+const motif=require("./src/motif.cjs");
+for(const e of d.events)e.motif=motif(e);
 const events=new Map(d.events.map(e=>[e.id,e]));
 const {pages,head}=require('./src/pages.cjs');
 d.sessions=F.sorted(d.sessions);
 const at=(d.meta.as_of>'2026-12-27'?d.meta.as_of:'2026-12-27')+'T00:00';
 const rows=F.upcoming(d.sessions,at);
-const text=q=>F.date(q)+' · '+F.esc(events.get(q.event_id).title)+' · '+events.get(q.event_id).age_min+'+ · '+(F.status(q,at)||(q.participation==='paid'?'По билету':'Бесплатная регистрация'));
-const tags={DATA:JSON.stringify(d).replace(/</g,'\\u003c'),FORMAT:read('src/format.js'),STAMP:F.stamp(d.meta.as_of),HERO:F.hero(d,at),ROWS:rows.map(q=>'<li>'+text(q)+'</li>').join(''),FAMILY:rows.filter(q=>events.get(q.event_id).family).map(text).join('<br>')||'Программа обновляется.',PLAINLINK:'Демонстрационная версия. Продажа билетов и регистрация отключены.'};
+const text=q=>(q.old_slot?'Перенос · ':'')+F.date(q)+' · '+F.esc(events.get(q.event_id).title)+' · '+events.get(q.event_id).age_min+'+ · '+(F.status(q,at)||(q.participation==='paid'?'По билету':'Бесплатная регистрация'));
+const tags={DATA:JSON.stringify(d).replace(/</g,'\\u003c'),FORMAT:read('src/format.js'),STAMP:F.stamp(d.meta.as_of),HERO:F.hero(d,at),ROWS:F.sorted(d.sessions).filter(q=>F.slot(q)>at).map(q=>'<li>'+text(q)+'</li>').join(''),FAMILY:rows.filter(q=>events.get(q.event_id).family).map(text).join('<br>')||'Программа обновляется.',PLAINLINK:'Демонстрационная версия. Продажа билетов и регистрация отключены.'};
 // Sealed list of outbound visitor actions. No form, checkout or remote media.
 const links=JSON.parse(read('src/centre.json'));
 const allowed=/^(?:https:\/\/(?:center-sreda\.ru\/(?:#(?:about|afisha|kids|contacts)|page46570(2709|6709|8109)\.html)?|vk\.ru\/club243971318|t\.me\/center_sreda|yandex\.ru\/maps\/\?rtext=~Анапа%2C%20улица%20Ленина%2C%203&rtt=auto))$/;
