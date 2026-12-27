@@ -29,7 +29,7 @@ tags.CONTACTS=[['route','Построить маршрут'],['contacts','Свя
 tags.DOCS=[['rules','Правила посещения'],['privacy','Политика конфиденциальности'],['terms','Пользовательское соглашение']].map(([k,l])=>link(k,l)).join('<br>');
 tags.ARCHIVE=[['about','О центре и фотогалерея'],['kids','Детская программа'],['afisha','Афиша центра'],['contacts','По вопросам сотрудничества']].map(([k,l])=>link(k,l)).join(' · ');
 const asset=name=>name+'?v='+require('node:crypto').createHash('sha256').update(read('docs/'+name)).digest('hex').slice(0,12);
-const html=read('src/template.html').replace('src="app.js"','src="'+asset('app.js')+'"').replace('href="style.css"','href="'+asset('style.css')+'"').replace(/@@([A-Z]+)@@/g,(_,k)=>{if(!Object.hasOwn(tags,k))throw Error(k);return tags[k]});
+const html=read('src/template.html').replace('href="app.js"','href="'+asset('app.js')+'"').replace('src="app.js"','src="'+asset('app.js')+'"').replace('href="style.css"','href="'+asset('style.css')+'"').replace(/@@([A-Z]+)@@/g,(_,k)=>{if(!Object.hasOwn(tags,k))throw Error(k);return tags[k]});
 let audit=html+read('docs/app.js')+read('docs/scene.js')+read('docs/style.css');
 for(const url of Object.values(links))audit=audit.replaceAll(url,'').replaceAll(F.esc(url),'');
 if(/https?:\/\/|tickets_url|<form\b|<iframe\b|timepad\.ru|sendBeacon\(|XMLHttpRequest/i.test(audit.replaceAll('http://www.w3.org/2000/svg','')))throw Error('Обнаружена посторонняя ссылка или форма');

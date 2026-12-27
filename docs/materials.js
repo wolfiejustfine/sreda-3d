@@ -8,7 +8,7 @@ export function palette(){
   map.wrapS=map.wrapT=T.RepeatWrapping;
   map.minFilter=map.magFilter=T.LinearFilter;
   map.needsUpdate=true;
-  const uniforms={mood:{value:new T.Vector3()},cue:{value:1},grain:{value:map},show:{value:0},forest:{value:map},closeUp:{value:0}};
+  const uniforms={travel:{value:0},mood:{value:new T.Vector3()},cue:{value:1},grain:{value:map},show:{value:0},forest:{value:map},closeUp:{value:0}};
   const vertexShader=`
   attribute vec4 surface;
   varying vec3 pos,n;
@@ -22,7 +22,7 @@ export function palette(){
   }`;
   const functions=`
     uniform sampler2D grain,forest;
-    uniform float show,closeUp,cue;
+    uniform float show,closeUp,cue,travel;
     uniform vec3 mood; // screen spill, microphone key, work lamp
     varying vec3 pos,n;varying vec2 tex;varying vec4 style;
     float sq(float x){return x*x;}
@@ -79,11 +79,16 @@ export function palette(){
         float u=-x,d=z-u*.26;
         float beam=bell((x-.04)*.768)*bell(z*1.27);
         float pool=bell(x*.47)*bell((z-.24)*.87);
+        float shade=1.;
+        if(travel<.5){
         float rad=.027+.029*max(u,0.);
         float pole=bell(d/rad)*smoothstep(-.01,.11,u)*(1.-smoothstep(1.51,1.71,u));
         float head=bell(length(vec2((u-1.682)*4.41,d*9.7)));
         float baseShadow=bell(length(vec2((u-.032)*3.95,z*5.51)));
-        float shade=1.-.812*clamp(baseShadow+pole+1.04*head,0.,1.)*(1.-show);
+        shade=1.-.812*clamp(baseShadow+pole+1.04*head,0.,1.)*(1.-show);
+         }else{
+          shade-=.62*bell(x*4.)*bell(z*5.5)*(1.-show);
+        }
         float nearStage=smoothstep(.35,.5,y);
         vec3 lit=key*(beam*151.+pool*39.+14.*bell(x*.91)*bell((z-.47)*7.))*intensity;
         vec3 woodDetail=clamp(C/vec3(76.,47.,32.),.65,1.18);
@@ -185,9 +190,12 @@ export function palette(){
         axis=mix(axis,.45*(h-1.57),mood.y);
         float d=(pos.x-axis)/mix(1.61-t*1.04,.52-.29*t,mood.y);
         float g=bell(d*1.23)*(.76+.12*bell(d*3.))+.18*bell(d*.58);
-        float dust=.93+.10*gr(pos.xy*4.)+.10*gr(pos.xy*23.)+.073*gr(vec2(d*28.,h*.7))+.13*gr(gl_FragCoord.xy*.79);
+        float dust=.93,fleck=0.;
+        if(travel<.5){
+        dust=.93+.10*gr(pos.xy*4.)+.10*gr(pos.xy*23.)+.073*gr(vec2(d*28.,h*.7))+.13*gr(gl_FragCoord.xy*.79);
         vec2 st=pos.xy*36.+vec2(.42,.91)*cue;
-        float fleck=smoothstep(.967,1.,noise2(floor(st)+.5))*bell(length(fract(st)-.5)*5.);
+        fleck=smoothstep(.967,1.,noise2(floor(st)+.5))*bell(length(fract(st)-.5)*5.);
+        }
         float scatter=.74+.35*bell((h-1.84)*.89);
         c=vec3(1.,.768,.55)*g*(dust+fleck*.9*(1.-closeUp))*(72.+75.*t)*smoothstep(-.075,.73,h)*(1.-show)*scatter*(.15+.85*cue);
         // The beam stays behind the grille, so its silhouette remains crisp.

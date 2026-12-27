@@ -1,5 +1,5 @@
 import * as T from './vendor/three.js';
-import {palette} from './materials.js';
+import {palette} from './materials.js?v=10';
 import {build} from './hall.js';
 
 // Shift the optical axis into the portion of the image left free by the text.
@@ -14,6 +14,7 @@ const foyerViews={
 const inFoyer=k=>k.startsWith('F');
 function pose(name,w,h,panel,route='home'){
  const phone=w<=760;
+ if(name==='K1'&&w>=500&&h<=540)return [2.19,9.30,Math.min(w*.675,h*1.083),w*.56,h*.28,0,0,0,0];
  if(name==='K1')return [2.19,9.30,phone?Math.min(w*.956,h*.57):Math.min(w*.675,h*1.083),w/2,phone?Math.min(h*.262,(h-352)*.48):h*.258,0,0,0,0];
  if(name==='F')return [2.16,7.99,Math.min(w*.318,h*.69),w*.50,h*(phone?.328:.368),0,0,Math.PI,0];
  const viewport=document.getElementById('space').clientHeight;
@@ -45,10 +46,8 @@ function pose(name,w,h,panel,route='home'){
  const f=Math.min(col*(phone?.81:1.055),span*1.85,h*.985);
  return [eye,6.04,f,mid,cy+(2.55-eye)*f/7.73,1,0,0,0];
 }
-export async function makeView(canvas,{detailClick,change,failed,ready,onIntro,settled,hover}){
+export async function makeView(canvas,gl,{detailClick,change,failed,ready,onIntro,settled,hover}){
   let lost=false,error=null;
-  const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'high-performance'});
-  if(!gl)throw Error('WebGL 2 недоступен');
   const renderer=new T.WebGLRenderer({canvas,context:gl,alpha:false,antialias:false});
   renderer.debug.onShaderError=(gl,p,vs,fs)=>{
     error=new Error(gl.getProgramInfoLog(p)+' '+gl.getShaderInfoLog(vs)+' '+gl.getShaderInfoLog(fs));
@@ -56,7 +55,26 @@ export async function makeView(canvas,{detailClick,change,failed,ready,onIntro,s
   };
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(45,1,.04,35);
   scene.background=new T.Color(0x18120e);
-  const lite=innerWidth<=760 || !!navigator.connection?.saveData;
+  const debug=gl.getExtension('WEBGL_debug_renderer_info');
+  const stats={version:T.REVISION,renderer:debug?gl.getParameter(debug.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER),
+    mode:'WebGL2',runs:[],lastHit:null,loaded:0};
+  const software=/swiftshader|llvmpipe|softpipe|software/i.test(stats.renderer);
+  // The model is selected once. During a flight only the pixel budget changes.
+  const touch=matchMedia('(pointer:coarse)').matches;
+  const small=innerWidth<=760||touch&&Math.min(innerHeight,innerWidth)<=540;
+  const save=!!navigator.connection?.saveData;
+  const limited=software||save||gl.getParameter(gl.MAX_TEXTURE_SIZE)<4096||
+    (navigator.deviceMemory||8)<=4||(navigator.hardwareConcurrency||8)<=4;
+  const preset=new URLSearchParams(location.search).get('quality');
+  const profile=['full','balanced','economy'].includes(preset)?preset:
+    limited?'economy':small||touch?'balanced':'full';
+  const lite=profile!=='full';
+  const budget={
+    full:    {pixels:3400000,dpr:1.65,flight:1650000,air:24},
+    balanced:{pixels:1080000,dpr:1.48,flight:415000,air:12},
+    economy: {pixels:810000,dpr:1.24,flight:208000,air:5}
+  }[profile];
+  Object.assign(stats,{profile,software,particles:budget.air,auto:profile!==preset,lite});
   const materials=palette(), assets=await build(scene,materials,lite);
   const {mic,deck,projection,lobby}=assets;
   // Only allocate the table stationery on the first visit. Reuse its textures.
@@ -68,7 +86,9 @@ export async function makeView(canvas,{detailClick,change,failed,ready,onIntro,s
     layoutKey=signature;currentRows=rows;
     while(cards.length<rows.length){
       const paper=document.createElement('canvas');
-      paper.width=512;paper.height=320;
+      const ratio=lite?.5:1;
+      paper.width=512*ratio;paper.height=320*ratio;
+      paper.getContext('2d').scale(ratio,ratio);
       const map=new T.CanvasTexture(paper);
       map.colorSpace=T.SRGBColorSpace;
       const card=new T.Mesh(new T.PlaneGeometry(.438,.274),new T.MeshBasicMaterial({map}));
@@ -137,12 +157,12 @@ export async function makeView(canvas,{detailClick,change,failed,ready,onIntro,s
   let sync=null,opening=null,refineTimer=null;
   const introLength=2800;
   let reduce=false, selectedRoute='home',valid=false;
-  const debug=gl.getExtension('WEBGL_debug_renderer_info');
-  const stats={version:T.REVISION,renderer:debug?gl.getParameter(debug.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER),
-    mode:'WebGL2',runs:[],lastHit:null,loaded:0};
-  const software=/swiftshader|llvmpipe|softpipe|software/i.test(stats.renderer);
+  function flightRatio(intro=false){
+    const limit=software?(intro?165000:66000):budget.flight;
+    return Math.min(quality,Math.sqrt(limit/(width*height)));
+  }
   function scale(ratio){
-    if(renderer.getPixelRatio()!==ratio)renderer.setPixelRatio(ratio)
+    if(renderer.getPixelRatio()!==ratio){lastSurface='';renderer.setPixelRatio(ratio)}
   }
   // На медленных GPU не накапливаем очередь устаревших положений камеры.
   function release(){
@@ -164,20 +184,26 @@ export async function makeView(canvas,{detailClick,change,failed,ready,onIntro,s
     position:camera.position.toArray(), focal:current?.[2], projection:current?.[5],pose:current,goal:width?destination():null,pending,objects:probe(),
     render:{calls:renderer.info.render.calls,triangles:renderer.info.render.triangles},
     geometry:renderer.info.memory.geometries, textures:renderer.info.memory.textures});
+  let measuredDpr;
   function measure(){
+    measuredDpr=devicePixelRatio;
     width=Math.max(1,canvas.clientWidth);height=Math.max(1,canvas.clientHeight);
     panel=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--panel-px'))||590;
     panel=Math.min(panel,width*.50);
-    const dpr=Math.min(devicePixelRatio||1,width<=760?1.65:1.35);
+    const dpr=Math.min(devicePixelRatio||1,budget.dpr,width<=760?1.65:1.35,
+      Math.sqrt(budget.pixels/(width*height)));
     if(quality!==dpr)renderer.setPixelRatio(quality=dpr);
-    renderer.setSize(width,height,false);
+    lastSurface='';renderer.setSize(width,height,false);
   }
+  let lastSurface='';
   function draw(state,light=1){
     materials.uniforms.cue.value=light;
     if(!active||lost)return;
     if(inFoyer(aim)&&!lobby.length){
+      if(valid&&current&&current[7]===0&&lastSurface===width+':'+height)return;
       state=pose('K1',width,height,panel);
     }
+    materials.uniforms.travel.value=lite&&renderer.getPixelRatio()<quality?1:0;
     current=state;
     const [eye,z,f,cx,cy,film,close,yaw,x]=state;
     camera.position.set(x,eye,z);camera.rotation.y=yaw;
@@ -200,6 +226,7 @@ export async function makeView(canvas,{detailClick,change,failed,ready,onIntro,s
       if(!renderer.info.render.triangles||gl.isContextLost()||gl.getError()!==gl.NO_ERROR)throw Error('Первый кадр не готов');
       valid=true;
     }
+    lastSurface=width+':'+height;
     frames++;
   }
   // Движение по огням прохода. Поворота и увеличения картинки нет.
@@ -224,7 +251,7 @@ export async function makeView(canvas,{detailClick,change,failed,ready,onIntro,s
     if(!active||lost||selectedRoute!=='home'||reduce)return false;
     stop();waitFor(null);
     aim='K1';
-    if(software)scale(Math.min(quality,616/width,636/height));
+    scale(flightRatio(true));
     const op=opening={begin:null,n:0};
     entrance(0);
     function frame(stamp){
@@ -250,7 +277,7 @@ export async function makeView(canvas,{detailClick,change,failed,ready,onIntro,s
     clearTimeout(refineTimer);refineTimer=null;
   }
   function refine(record){
-    if(!software||renderer.getPixelRatio()===quality)return;
+    if(renderer.getPixelRatio()===quality)return;
     cancelDetail();
     refineTimer=setTimeout(()=>{
       refineTimer=null;
@@ -259,7 +286,7 @@ export async function makeView(canvas,{detailClick,change,failed,ready,onIntro,s
         scale(quality);
         draw(destination());
       }catch(e){fail(e)}
-    },160);
+    },software?130:70);
   }
   function stop(rescale=true){
     cancelDetail();
@@ -289,6 +316,10 @@ export async function makeView(canvas,{detailClick,change,failed,ready,onIntro,s
     if(opening){finishIntro(false);instant=true}
     aim=next;
     if(!active||lost)return;
+    // Compact home and the inspection route may have different canvas heights.
+    if(width!==canvas.clientWidth||height!==canvas.clientHeight){
+      stop(false);measure();instant=true;
+    }
     if(pending&&pending!==aim)waitFor(null);
     if(need(aim))ensure(aim);
     const dest=destination();
@@ -317,7 +348,7 @@ export async function makeView(canvas,{detailClick,change,failed,ready,onIntro,s
         if(begun===undefined){
           begun=now;
           // Changing the backing buffer clears the canvas. Do it in the frame that draws it.
-          if(software)scale(Math.min(quality,430/width,400/height));
+          scale(flightRatio());
         }
         if(sync&&now-begun<duration&&gl.clientWaitSync(sync,0,0)===gl.TIMEOUT_EXPIRED){
           raf=requestAnimationFrame(animate);return;
@@ -327,7 +358,7 @@ export async function makeView(canvas,{detailClick,change,failed,ready,onIntro,s
         if(record.prev!==undefined)record.dt.push(now-record.prev);
         record.prev=now;
         const t=Math.min((now-begun)/duration,1),k=t*t*(3-2*t);
-        if(t===1&&!software)scale(quality);
+        if(t===1&&!lite&&!software)scale(quality);
         power.lerpVectors(origin,target,k);
         draw(t===1?dest:dest.map((value,i)=>start[i]+(value-start[i])*k),fromLight+(1-fromLight)*k);
         if(t<1){
@@ -340,7 +371,7 @@ export async function makeView(canvas,{detailClick,change,failed,ready,onIntro,s
   }
   function resize(){
     if(!active||lost)return;
-    stop();measure();move(aim,reduce,true,selectedRoute);
+    stop(false);measure();move(aim,reduce,true,selectedRoute);
   }
   function ray(x,y){
     if(!active||lost||running||pending||(!['home','explore','foyer','about','family'].includes(selectedRoute)&&!(selectedRoute==='card'&&aim==='F5')))return;
@@ -392,7 +423,15 @@ export async function makeView(canvas,{detailClick,change,failed,ready,onIntro,s
   canvas.addEventListener('webglcontextrestored',()=>{
     lost=false;ready('restored');
   });
-  window.addEventListener('resize',resize);
+  let resizeFrame=0;
+  window.addEventListener('resize',()=>{
+    if(!active||lost||resizeFrame)return;
+    resizeFrame=requestAnimationFrame(()=>{
+      resizeFrame=0;
+      if(canvas.clientWidth===width&&canvas.clientHeight===height&&devicePixelRatio===measuredDpr)return;
+      try{resize()}catch(e){fail(e)}
+    });
+  });
   function enable(on,intro=false){
     power.fromArray(moods[lighting]);
     active=on&&!lost;

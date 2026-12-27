@@ -170,7 +170,7 @@ const diagnostic=()=>({...timings,sound:roomAudio.report(),lighting:climate(),in
 Object.defineProperty(window,'sredaStatus',{value:diagnostic});
 const keys=entries.map(([key])=>key);
 const linkTo=state=>state.page==='about'&&state.book!=='mission'?'#about/'+state.book:state.page==='card'?(state.directEvent?'#event/'+state.directEvent:'#session/'+state.sel):state.page==='times'?'#tickets':'#'+state.page;
-const base={page:'home',place:'',day:'',genre:'',sel:'',focus:'',scroll:0,outer:0,depth:0,previous:'',sreda:9,book:'mission',slide:0,familyAge:'',version,age:'',calendar:false,month:'',directEvent:''};
+const base={page:'home',place:'',day:'',genre:'',sel:'',focus:'',scroll:0,outer:0,depth:0,previous:'',sreda:10,book:'mission',slide:0,familyAge:'',version,age:'',calendar:false,month:'',directEvent:''};
 const placeOf=state=>state.place||({times:'tickets',lectures:'talk'}[state.page])||
   (keys.includes(state.page)?state.page:state.page==='card'?(event(byId(state.sel)).family?'family':event(byId(state.sel)).genre==='Лекция'?'talk':'cinema'):'');
 function fromURL(){
@@ -189,15 +189,15 @@ function fromURL(){
     [...keys,'times','lectures','menu','explore','foyer'].includes(fragment)?fragment:'home';
   return {...base,page,sel:['talk','family'].includes(page)?lead(page):'',startHome:page==='home'};
 }
-const owns=entry=>entry?.sreda===9&&entry.version===version&&location.hash===linkTo(entry);
+const owns=entry=>entry?.sreda===10&&entry.version===version&&location.hash===linkTo(entry);
 const restored=owns(history.state);
 let s=restored?{...history.state}:fromURL();
 // The fragment is sufficient for direct entry. History adds focus, filters and scroll.
 if(!history.state&&!location.hash&&!flat&&!quiet&&s.page==='home'&&!document.hidden){
  let first=true;
  try{
-  first=sessionStorage.getItem('sreda-intro-v9')!=='seen';
-  sessionStorage.setItem('sreda-intro-v9','seen');
+  first=sessionStorage.getItem('sreda-intro-v10')!=='seen';
+  sessionStorage.setItem('sreda-intro-v10','seen');
  }catch{}
  if(first)intro.phase='pending';
 }
@@ -714,7 +714,7 @@ function planAir(){
   const tag=key+'-'+a.width+'-'+a.height+'-'+a.focal+'-'+s.page;
   if(air.dataset.pose===tag)return;
   remove();air.dataset.pose=tag;
-  const count=innerWidth<=760?13:24;
+  const count=Math.min(a.particles,innerWidth<=760?13:24);
   let seed=3814;
   const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
   for(let i=0;i<count;i++){
@@ -820,9 +820,15 @@ async function init(){
  if(busy||view||flat)return;
  busy=true;
  try{
-   const {makeView}=await import('./scene.js');
+   // Probe the actual canvas. Reuse this context in Three.js, skip its entire graph if unsupported.
+   // WebKit can discard the stopped frame before compositing a previously hidden canvas.
+   // Preserve it only on this engine. Idle views must not require a perpetual redraw.
+   const keepFrame=navigator.vendor==='Apple Computer, Inc.';
+   const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'high-performance',preserveDrawingBuffer:keepFrame});
+   if(!gl)throw Error('WebGL 2 недоступен');
+   const {makeView}=await import('./scene.js?v=10');
    if(flat)return;
-   view=await makeView(canvas,{detailClick,onIntro,hover,settled:settle,change:(key,el)=>go(key,el),failed:failure,ready:()=>{failed='';reveal();modes()}});
+   view=await makeView(canvas,gl,{detailClick,onIntro,hover,settled:settle,change:(key,el)=>go(key,el),failed:failure,ready:()=>{failed='';reveal();modes()}});
    timings.instances++;
    if(flat)view.enable(false);else reveal();
  }catch(e){failure(e.message)}
