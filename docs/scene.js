@@ -1,6 +1,6 @@
 import * as T from './vendor/three.js';
-import {palette,followShader} from './materials.js?v=182';
-import {build} from './hall.js?v=182';
+import {palette,followShader} from './materials.js?v=183';
+import {build} from './hall.js?v=183';
 
 // Shift the optical axis into the portion of the image left free by the text.
 // In order: eye Y, Z, focal length in CSS px, principal point X/Y, film,

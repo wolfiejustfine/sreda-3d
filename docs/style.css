@@ -1319,3 +1319,71 @@ body:not([data-mode=live]) .beamTools,#main:has(#skip:not([hidden])) #home-desk,
  [data-desk=on] #head #top-menu{font-size:0;width:44px;gap:0}
  [data-desk=on] #head #top-menu svg{height:21px}
 }
+
+/* Живая афиша. Обложка запускает миниатюру, текст открывает сеанс. */
+.billRow{position:relative}
+.clipKey{position:absolute;left:8px;top:50%;transform:translateY(-50%);width:67px;height:76px;border-radius:4px}
+.clipKey i,.billKey{border-radius:50%;display:grid;place-items:center;color:#291709;background:#ffe5ae;border:1px solid #553717;box-shadow:0 2px 6px #160c0944}
+.clipKey i{position:absolute;right:0;bottom:-4px;width:25px;height:25px}
+.clipKey svg,.billKey svg{width:53%;height:53%;stroke:none;fill:currentColor}
+.clipKey:hover i,.clipKey:focus-visible i,.billKey:hover{background:#ffcf77;color:#1d120d;transform:scale(1.09)}
+.billRow.onAir .printMark{outline:2px solid #a34a34;outline-offset:3px}
+.billRow.onAir .row-title{color:#883321}
+.billRow.onAir .clipKey i{background:#8c3723;border-color:#fff1cd;color:#fff4d7}
+#playbill{position:absolute;inset:0 auto 0 0;width:calc(100% - var(--panel));color:var(--ivory);pointer-events:none}
+.billWindow{position:absolute;left:50%;transform:translateX(-50%)}
+.billPicture{position:absolute;inset:0;display:block;width:100%;height:100%;border-radius:2px;box-shadow:0 -4px 0 #211714,0 -6px 0 #cba464,0 6px 0 #271911,0 8px 0 #997350,0 14px 28px 5px #0906039c,0 7px 75px #feb56132;overflow:hidden}
+.billPicture canvas{display:block;width:100%;height:100%}
+.billProgress{position:absolute;inset:auto 0 0;height:3px;background:#ffe8b1;transform-origin:left center}
+.billInfo{display:flex;position:absolute;top:calc(100% + clamp(14px,4vh,46px));width:100%;align-items:center;gap:15px;justify-content:center;text-shadow:0 2px 5px #120d0b}
+.billKey{width:46px;height:46px;flex-shrink:0}
+.billLink{min-width:0;text-align:left;color:#fff8ee;text-shadow:inherit;gap:19px}
+.billLink span{display:flex;flex-direction:column;min-width:0;gap:4px}
+.billLink small{font-weight:500;letter-spacing:.04em;font-size:14px;color:#ffdea6}
+.billLink b{font:400 clamp(18px,1.53vw,26px)/1.22 var(--title);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-.02em}
+.billClock{font-size:14px;font-variant-numeric:tabular-nums;color:#f5e1c4;white-space:nowrap}
+.billClock span{color:white}
+@media(min-width:761px){
+ #playbill:before{content:'';position:absolute;inset:46% 0 6%;background:linear-gradient(transparent,#0b0602ac 49%,#120904a6 82%,transparent)}
+ .billInfo{width:120%;left:-10%}
+ #playbill.shortBill .billInfo{inset:auto 12px 12px;width:auto;background:#170f0cd6;border-radius:34px;padding:3px 14px 3px 3px}
+ #playbill.shortBill .billLink{flex:auto}
+ #playbill.shortBill .billLink small{display:none}
+}
+@media(max-width:980px),(max-height:590px){.billClock{display:none}.billInfo{gap:9px;top:calc(100% + 15px)}.billLink{gap:9px}}
+@media(max-width:760px){
+ #playbill{height:var(--scene-height);width:100%;z-index:1}
+ .clipKey{width:50px;height:58px;left:3px}
+ .clipKey i{height:21px;width:21px;bottom:-3px;right:0}
+ .billWindow{z-index:1}
+ .billPicture{box-shadow:0 -1px 0 #b58546,0 2px 0 #996c42,0 4px 14px #0008}
+ .billInfo{inset:auto 0 0 auto;width:44px;height:44px}
+ .billKey{position:relative;width:44px;height:44px;background:transparent;color:var(--gold);box-shadow:none;border:0}
+ .billKey svg{position:absolute;bottom:5px;right:5px;background:#171311da;border-radius:50%;border:1px solid #ffebc28c;padding:4px}
+ .billKey:hover{background:none;color:#fff}
+ .billLink,.billClock{display:none}
+ [data-mini=ready] .stops .objectName{visibility:hidden}
+ #playbill:before{content:'Живая афиша';position:absolute;top:17px;width:100%;text-align:center;font:400 clamp(14px,4vw,18px)/1.15 var(--title)}
+ .billProgress{height:2px}
+}
+@media(max-width:360px){.clipKey{width:44px;height:48px;left:0}}
+@media(max-height:520px){
+ .clipKey{width:50px;height:58px;left:3px}
+ .clipKey i{height:21px;width:21px;bottom:-3px;right:0}
+}
+@media(min-width:761px){
+ #playbill.shortBill .billInfo{inset:auto 0 0 auto;width:44px;height:44px;padding:0;background:transparent}
+ #playbill.shortBill .billLink{display:none}
+ #playbill.shortBill .billKey{border:6px solid transparent;box-shadow:none;background-clip:padding-box}
+}
+@media(max-width:760px) and (min-height:535px){
+ body[data-page=afisha]:has(.billRow){--scene-height:clamp(162px,24dvh,222px)}
+}
+
+.billPicture{touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none}
+.billPicture:active{cursor:ew-resize}
+.billPicture:hover .billProgress{height:5px}
+@media(min-width:1000px) and (min-height:670px){
+ .billLink b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;text-wrap:pretty}
+ .billLink span{max-width:29vw}
+}
