@@ -1,5 +1,5 @@
 import * as T from './vendor/three.js';
-import {palette,followShader} from './materials.js?v=184';
+import {palette,followShader} from './materials.js?v=1842';
 import {build} from './hall.js?v=184';
 
 // Shift the optical axis into the portion of the image left free by the text.
@@ -13,6 +13,13 @@ const foyerViews={
 };
 const inFoyer=k=>k.startsWith('F');
 function pose(name,w,h,panel,route='home'){
+ if(name==='BADGE'){
+   // An on-axis insert. Preserve room for the caption in short layouts.
+   const frame=document.querySelector('.seatWindow').getBoundingClientRect();
+   const high=frame.height,y=frame.top+high*.445;
+   const fill=Math.min(w*.135,high*.205);
+   return [2.066,.53,fill*(.53-.087)/.0272,w/2,y,0,1,0,-.01964];
+ }
  if(route==='stage'){
    const rect=document.querySelector('.playWindow')?.getBoundingClientRect();
    const span=Math.min((rect?.width||w)/7.6,(rect?.height||h)/4.59);
@@ -333,7 +340,7 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
     const gaze=Math.max(0,Math.min(1,(light-.11)/.83));
     assets.seats.turn.value=1-gaze*gaze*(3-2*gaze);
     cards.forEach((card,i)=>{card.visible=!!currentRows[i]&&yaw!==0&&aim==='F5'});
-    const playing=selectedRoute==='stage'||(seatedView&&seatTime>=0);
+    const playing=selectedRoute==='stage'||(seatedView&&aim!=='BADGE'&&seatTime>=0);
     const useLamp=focus&&(playing||selectedRoute==='home')&&curtainIntro===1&&!running;
     if(useLamp&&!lamp)lamp=followspot(scene,lite,materials,canvas);
     lampInfo=lamp?.(useLamp?focus:null,playing,state,renderer.getPixelRatio())||null;
@@ -370,6 +377,14 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
     const bend=Math.min(1,metres/2.5)*bell;
     // In the foyer, step back from furniture while following the line of
     // the displays. In the auditorium the camera stays within the aisle.
+    if(inside(aim)&&inside(flight?.from)){
+      // Short changes lead with the gaze. Avoid the old standing-height arc.
+      const lead=ease(Math.min(1,t*1.12));
+      q[7]=a[7]+(b[7]-a[7])*lead;
+      q[0]+=bell*Math.min(.10,.024+Math.abs(dz)*.075);
+      q[2]=Math.exp(Math.log(a[2])*(1-u)+Math.log(b[2])*u);
+      return q;
+    }
     if(lobbyShot){
       q[1]-=bend*Math.min(.36,Math.abs(dx)*.086+.054);
       q[8]+=bend*dz*.035;
@@ -500,7 +515,7 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
     const origin=power.clone(),target=new T.Vector3(...moods[mood]);
     const prev=selectedRoute,last=aim;
     materials.uniforms.chairGlow.value=-1;
-    if(prev!==route&&route==='seats')seatTime=firstFrame??5.8;
+    if(prev!==route&&route==='seats'){seatTime=firstFrame??5.8;if(next==='BADGE')instant=true}
     if(prev==='seats'&&route!=='seats')instant=true;
     if(prev!==route){focus=null;lampInfo=null;materials.uniforms.focusLamp.value.w=0}
     if(prev==='stage'||route==='stage')instant=true;
@@ -530,8 +545,14 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
     }
     const start=cut?dest.slice():current.slice(),fromLight=materials.uniforms.cue.value;
     const travel=Math.hypot(start[8]-dest[8],start[1]-dest[1],start[0]-dest[0]);
-    const duration=cross?(wasMoving?240:330):cut?405:Math.round(Math.min(wasMoving?390:625,375+travel*39));
-    const record=flight={kind:cross?'threshold':cut?'light':'dolly',from:last,to:aim,dt:[],duration,interrupted:false,start,end:dest};
+    const insert=prev==='seats'&&route==='seats'&&(aim==='BADGE'||last==='BADGE'||start[6]>.5);
+    const jump=prev==='seats'&&route==='seats'&&inside(aim)&&inside(last)&&
+      (travel>2.65||Math.abs(start[7]-dest[7])>.52||
+       (Math.max(start[1],dest[1])>4.5&&Math.min(start[1],dest[1])<4.7&&Math.max(start[8],dest[8])>.53));
+    const pushIn=insert&&aim==='BADGE';
+    const dip=insert||jump;
+    const duration=dip?(pushIn?740:240):cross?(wasMoving?240:330):cut?405:Math.round(Math.min(wasMoving?390:625,375+travel*39));
+    const record=flight={kind:insert?'insert':jump?'seat-cut':cross?'threshold':cut?'light':'dolly',from:last,to:aim,dt:[],duration,interrupted:false,start,end:dest};
     if(stats.runs.length>=50)stats.runs.shift();stats.runs.push(record);
     let begun;
     running=true;
@@ -541,7 +562,7 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
         if(begun===undefined){
           begun=now;
           // Changing the backing buffer clears the canvas. Do it in the frame that draws it.
-          if(!cross)scale(flightRatio());
+          if(!cross&&!dip)scale(flightRatio());
         }
         if(sync&&now-begun<duration&&gl.clientWaitSync(sync,0,0)===gl.TIMEOUT_EXPIRED){
           raf=requestAnimationFrame(animate);return;
@@ -551,7 +572,21 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
         if(record.prev!==undefined)record.dt.push(now-record.prev);
         record.prev=now;
         const t=record.progress=Math.min((now-begun)/duration,1),k=ease(t);
-        if(cross){
+        if(dip){
+          // Change the point of view under a brief dip. Only the canvas fades.
+          const ms=t*duration,mid=102;
+          dim(ms<mid?1-ease(ms/mid):ease(Math.min(1,(ms-mid)/138)));
+          if(ms>=mid&&(!record.swapped||pushIn||t===1)){
+            const face=dest.slice();power.copy(target);
+            if(pushIn){
+              const away=1-ease((ms-mid)/(duration-mid));
+              face[1]+=.088*away;
+              face[8]-=.003*away;
+            }
+            scale(t===1||!pushIn?quality:flightRatio());
+            draw(face);record.swapped=true;
+          }
+        }else if(cross){
           dim(t<.42?1-ease(t/.42):ease((t-.42)/.58));
           if(t>=.42&&!record.swapped){
             power.copy(target);scale(quality);draw(dest);record.swapped=true;
@@ -562,7 +597,7 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
           draw(t===1?dest:dolly(start,dest,t),fromLight+(1-fromLight)*k);
         }
         if(t<1){
-          if(!cross){sync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush()}
+          if(!cross&&(!dip||pushIn&&record.swapped)){sync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush()}
           raf=requestAnimationFrame(animate);
         }else{running=false;dim(1);delete record.prev;refine(record);settled()}
       }catch(e){fail(e)}
@@ -678,7 +713,7 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
     resize();return false;
   }
   if(lost)throw Error('Контекст недоступен');
-  return {move,enable,resize,perform,fromSeat,directLight,lightBounds,obs,ray,project,startIntro,finishIntro,finishMove};
+  return {move,enable,resize,perform,fromSeat,seatPose:id=>seated('R'+id),directLight,lightBounds,obs,ray,project,startIntro,finishIntro,finishMove};
 }
 
 

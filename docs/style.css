@@ -804,7 +804,7 @@ body[data-mode=flat]:not([data-page=home]) #light:after{display:none}
 @media(prefers-reduced-motion:reduce){#air i{display:none;animation:none}}
 /* On first entry to the foyer, bring up the new light only after the model is ready. */
 @media(prefers-reduced-motion:no-preference){
- body[data-mode=live][data-motion=live] #hall:not([data-wait]){transition:opacity .38s ease-out}
+ body[data-mode=live][data-motion=live]:not([data-page=seats]) #hall:not([data-wait]){transition:opacity .38s ease-out}
 }
 
 /* Низкий экран. Афиша и выбор даты остаются над нижним краем. */
@@ -1523,3 +1523,16 @@ body[data-page=seats] #light{background:linear-gradient(180deg,#100b09f7 0%,tran
 }
 .seatHead button{min-width:44px}
 @media(min-height:541px) and (max-width:355px){.seatHead button:first-child{justify-content:flex-start}}
+
+/* A reversible close-up, available independently of the narration. */
+.seatWindow .seatStar{position:absolute;top:clamp(7px,1.8vh,19px);left:50%;transform:translateX(-50%);white-space:nowrap;min-height:44px;background:#1a110de8;border:1px solid #eccc9466;border-radius:26px;color:#ffe1a6;font-size:15px;gap:9px;padding:0 18px;z-index:1}
+.seatWindow .seatStar .spark{width:20px;height:20px;fill:currentColor}
+.seatWindow .seatStar:is(:hover,:focus-visible){border-color:var(--gold)}
+.seatWindow .seatStar[aria-pressed=true]{background:#2c211cf2;color:#fff4db}
+.seatWindow.hasDetail #seat-caption{max-height:34%}
+.seatWindow.hasDetail #seat-print{object-fit:cover;object-position:50% 45%}
+@media(max-width:600px){.seatWindow .seatStar{font-size:14px;padding:0 14px}}
+@media(max-height:540px) and (orientation:landscape){
+ .seatWindow .seatStar{top:8px;left:12px;transform:none;font-size:12px;padding:0 10px;gap:6px}
+ .seatWindow .seatStar .spark{width:15px;height:15px}
+}

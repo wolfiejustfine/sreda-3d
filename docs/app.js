@@ -1020,10 +1020,11 @@ const seating=(()=>{
  const title=id=>'Ряд '+row(id)+' · место '+column(id);
  const current=()=>available(s.chair)?s.chair:45;
  const flatView=()=>body.dataset.mode==='flat';
+ let detail=false,listenerPose=null;
  let t=5.8,played=false,playing=false,stamp=0,frame=0,active=false,reading=false,speaking=false;
  let waiting=false,token=0,sound=null,dsp=null,notice='';
  const index=()=>flatView()?presets[(row(current())-1)>>1]:current();
- const info=()=>open()?{id:index(),row:row(index()),column:column(index()),time:t,playing,reading,speaking,waiting,dsp,notice}:null;
+ const info=()=>open()?{id:index(),row:row(index()),column:column(index()),time:t,playing,reading,speaking,waiting,dsp,notice,detail}:null;
  function dots(id){
    let a='<svg class="planSign" viewBox="0 0 88 47" aria-hidden="true"><path d="M19 4Q44 -1 69 4" stroke-width="2"/>';
    for(let i=0;i<50;i++){
@@ -1052,7 +1053,9 @@ const seating=(()=>{
  function html(){
    return '<section class="boxSeats"><header class="seatHead">'+btn('seat-back','back',icon('arrow','back')+'Назад')+
     '<h2 tabindex="-1">Вид из зала</h2>'+btn('seat-poster','poster','Афиша'+icon('arrow'))+'</header>'+
-    '<div class="seatWindow"><img id="seat-print" hidden alt=""><div id="seat-caption" hidden></div></div>'+
+    '<div class="seatWindow"><img id="seat-print" hidden alt="">'+
+    btn('seat-star','seat-star',star()+'<span>Рассмотреть звезду</span>','seatStar','aria-pressed="false"')+
+    '<div id="seat-caption" hidden></div></div>'+
     '<div class="seatBottom"><div class="seatActions">'+
     btn('seat-show','seat-show','','seatPlay')+btn('seat-guide','seat-guide','','seatVoice')+'</div>'+
     '<div class="seatRail">'+btn('seat-plan','seat-map','','seatPlan','aria-haspopup="dialog" aria-controls="seat-map"')+
@@ -1074,23 +1077,34 @@ const seating=(()=>{
    go.setAttribute('aria-pressed',String(playing));
    talk.innerHTML=(speaking||waiting?icon('silent'):icon('speaker'))+(waiting?'Загрузка…':speaking?'Остановить':'Голос гида');
    talk.setAttribute("aria-label",speaking||waiting?"Остановить голос гида":"Послушать голос гида");talk.setAttribute("aria-pressed",String(speaking||waiting));
+   const zoom=$('#seat-star');
+   zoom.disabled=!loaded&&!fallback;
+   zoom.setAttribute('aria-pressed',String(detail));
+   zoom.querySelector('span').textContent=detail?'Вернуться в кресло':'Рассмотреть звезду';
+   zoom.closest('.seatWindow').classList.toggle('hasDetail',detail);
    const img=$('#seat-print');
    img.hidden=!fallback;
    if(fallback){
      const n=presets.indexOf(id);
-     const mic=reading&&(speaking||waiting||!!notice),key=(mic?'mic-':'play-')+id;
+     const mic=reading&&(speaking||waiting||!!notice),key=detail?'star':(mic?'mic-':'play-')+id;
      if(img.dataset.id!==key){
-       img.dataset.id=key;img.src=(mic?micArt:flatArt)[n];
-       img.alt=(mic?'Микрофон. ':'Бумажное море. ')+title(id)
+       img.dataset.id=key;img.src=detail?'assets/badge.webp':(mic?micArt:flatArt)[n];
+       img.alt=detail?'Восьмилучевая звезда на микрофоне':(mic?'Микрофон. ':'Бумажное море. ')+title(id)
      }
    }
    const caption=$('#seat-caption');
    caption.textContent=notice||(reading&&(!fallback||speaking||waiting)?chapters17[0].text:'');caption.hidden=!caption.textContent;
-   $('#seat-status').textContent=title(id)+(notice?' · '+notice:'');
+   $('#seat-status').textContent=(detail?'Восьмилучевая звезда на микрофоне. ':'')+title(id)+(notice?' · '+notice:'');
+ }
+ function inspect(value,focus=true){
+   if(detail===value)return;
+   if(value){pause();view?.finishMove()}
+   detail=value;update();body.dataset.cam=camera();show3d();
+   if(focus)$('#seat-star').focus({preventScroll:true});
  }
  function select(id){
    if(!available(id)||(flatView()&&!presets.includes(id)))return;
-   s.chair=id;save();
+   detail=false;s.chair=id;body.dataset.cam=camera();save();
    update();show3d();
    if(flatView()||!loaded)track(null);
  }
@@ -1144,6 +1158,10 @@ const seating=(()=>{
  }
  function track(pose){
    if(!active)return;
+   // The camera is inspecting the badge. The listener remains in the chair.
+   if(detail&&pose)return;
+   if(pose)listenerPose=pose;
+   else if(!flatView()&&loaded)pose=listenerPose||view?.seatPose(index());
    const id=index(),r=row(id)-1,j=Math.floor(id%10/2);
    const x=pose?pose[8]:(id%2?1:-1)*(1.015+.729*j),z=pose?pose[1]:3.67+.89*r-.009*j*j;
    const d=Math.hypot(x,z),k=Math.max(0,Math.min(1,(d-3.8)/4.3));
@@ -1179,17 +1197,17 @@ const seating=(()=>{
  }
  function leave(){
    if(!active)return;
-   active=false;cancelAnimationFrame(frame);frame=0;playing=reading=played=false;
+   active=false;detail=false;listenerPose=null;cancelAnimationFrame(frame);frame=0;playing=reading=played=false;
    t=5.8;stamp=0;notice='';stopVoice();narrator.rest();
    $('#seat-map')?.close();
  }
- function bookmark(){return {time:t,played,reading}}
+ function bookmark(){return {time:t,played,reading,detail}}
  function enter(hold){
    active=true;
    if(hold){
-     t=hold.time;played=hold.played===true;reading=hold.reading===true;
+     t=hold.time;played=hold.played===true;reading=hold.reading===true;detail=hold.detail===true;
    }
-   track(null);update();
+   body.dataset.cam=camera();track(null);update();
  }
  function sync(){
    if(!active)return;
@@ -1201,13 +1219,15 @@ const seating=(()=>{
    if(!open())return false;
    const dialog=$('#seat-map');
    switch(action){
+    case 'seat-star':inspect(!detail);break;
+    case 'back':if(!detail)return false;inspect(false);break;
     case 'seat-map':
       if(!flatView()){pause();dialog.showModal();$('#chair-'+current()).focus({preventScroll:true})}
       break;
     case 'map-close':dialog.close();break;
     case 'sit':if(dialog.open)dialog.close();select(Number(el.dataset.chair));break;
     case 'seat-guide':listen();break;
-    case 'seat-show':start();break;
+    case 'seat-show':inspect(false,false);start();break;
     default:return false;
    }
    return true;
@@ -1227,6 +1247,7 @@ const seating=(()=>{
      }
      return;
    }
+   if(detail&&e.key==='Escape'){e.preventDefault();inspect(false);return}
    if(dir){
      e.preventDefault();
      let i=presets.indexOf(index());
@@ -1236,7 +1257,7 @@ const seating=(()=>{
  });
  window.addEventListener('blur',suspend);window.addEventListener('pagehide',suspend);
  document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend()});
- return {html,current,title,enter,leave,info,track,sync,act,chair,bookmark,frameTime:()=>reading?-1:t};
+ return {html,current,title,enter,leave,info,inspecting:()=>detail,track,sync,act,chair,bookmark,frameTime:()=>reading?-1:t};
 })();
 
 const diagnostic=()=>({...timings,seats:seating.info(),reel:playbill.info(),light:lightDesk.info(),stage:theatre.report(),tour:tour.report(),release:$('meta[name="sreda-release"]').content,sound:roomAudio.report(),lighting:climate(),intro:{...intro},mode:body.dataset.mode,page:s.page,place:placeOf(s),date:s.sel,error:failed,quiet,passage:passage.report(),scene:view?.obs()});
@@ -1523,7 +1544,7 @@ function hover(key,pt){
  hint.style.top=(pt.y>190?pt.y-hint.offsetHeight-25:pt.y+25)+'px';
 }
 function camera(){
- if(s.page==='seats')return 'R'+seating.current();
+ if(s.page==='seats')return seating.inspecting()?'BADGE':'R'+seating.current();
  if(s.page==='stage')return 'LIVE';
  if(s.page==='tour')return tour.part().cam;
  if(s.page==='foyer')return 'F';
@@ -1873,6 +1894,7 @@ function stillFrame(){
  image.src=plate&&plate.key!=='winter'?plate.src:stills[key][aspect];
 }
 function climate(){
+ if(s.page==='seats'&&seating.inspecting())return 'talk';
  if(s.page==='tour')return ['talk','family','neutral'][s.stopIndex];
  const place=placeOf(s);
  return ['cinema','talk','family'].includes(place)?place:'neutral';
@@ -2160,7 +2182,7 @@ async function init(){
    const keepFrame=navigator.vendor==='Apple Computer, Inc.';
    const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'high-performance',preserveDrawingBuffer:keepFrame});
    if(!gl)throw Error('WebGL 2 недоступен');
-   const {makeView}=await import('./scene.js?v=1841');
+   const {makeView}=await import('./scene.js?v=1842');
    if(flat)return;
    view=await makeView(canvas,gl,{onPose:pose=>{roomAudio.track(pose);seating.track(pose)},detailClick,onIntro,hover,settled:settle,change:(key,el)=>go(key,el),failed:failure,ready:()=>{failed='';reveal();modes()}});
    timings.instances++;

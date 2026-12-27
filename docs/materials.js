@@ -107,7 +107,8 @@ export function palette(){
       #ifdef LOBBY
         vec3 C=style.rgb*textureLod(atlas,tex,0.).rgb;
       #else
-        vec3 C=style.rgb*texture2D(atlas,tex).rgb;
+        // WebKit can sample empty atlas neighbours at extreme magnification.
+        vec3 C=style.rgb*((closeUp>.99&&cameraPosition.z<.66)?textureLod(atlas,tex,0.).rgb:texture2D(atlas,tex).rgb);
       #endif
       if(abs(T-6.)<.48){
         float fold=cos(x*20.+.44*sin(x*44.)+sin(y*2.+x*9.)*.16+.79*sin(x*4.)*bell((y-.51)*5.));
@@ -280,12 +281,23 @@ export function palette(){
         lit+=vec3(48.,22.,6.)*lamp+vec3(9.,6.,5.);
         C=mix(C,lit,mood.z);
       }
-      // Eight-point brass inlay on the turned face of the microphone badge.
-      if(closeUp>.01 && z>.079 && z<.096 && abs(x+.0196)<.017 && abs(y-2.066)<.017){
+      // At insert distance resolve the fluted shell and the engraved brass
+      // directly on the model, beyond the resolution of the baked atlas.
+      if(closeUp>.01 && z<.096 && ((cameraPosition.z<.66 && z>.066 && abs(x+.01964)<.019 && abs(y-2.066)<.019)||(z>.079 && abs(x+.0196)<.017 && abs(y-2.066)<.017))){
         vec2 face=vec2((x+.01964)*1.025,y-2.066);
         float fine=rosette(face/.0136);
         float edge=ring(face,.0148,.0006);
-        C+=vec3(233.,191.,106.)*(fine+.76*edge)*closeUp;
+        if(cameraPosition.z<.66){
+          vec2 uv=face/.0148;
+          float d=length(uv);
+          float glint=bell((uv.x-.33*uv.y+.21)*2.7);
+          vec3 enamel=vec3(19.,15.,14.)+vec3(8.,13.,17.)*glint;
+          vec3 brass=mix(vec3(182.,107.,44.),vec3(255.,220.,141.),.56+.31*uv.y+.39*glint);
+          float facet=step(0.,uv.x*uv.y*(uv.x*uv.x-uv.y*uv.y));
+          brass+=vec3(27.,20.,16.)*(facet-.5);
+          float line=ring(face,.0148,.00072)+.37*ring(face,.0159,.00032);
+          C=mix(C,mix(enamel,brass,clamp(fine+line,0.,1.)),1.-smoothstep(1.09,1.14,d));
+        }else C+=vec3(233.,191.,106.)*(fine+.76*edge)*closeUp;
       }
       // Hand-inlaid details. World space keeps the brass fixed during a move.
       if(abs(T-8.)<.48&&z>-.5&&z<2.1&&y>.91&&y<2.41){
