@@ -166,7 +166,14 @@ const roomAudio=(()=>{
   }
   return cache.get(key);
  }
- function play(key,delay=95){
+ // Once sound is allowed, prepare paper as soon as the ticket button is available.
+ // A slow first download must not produce a late sound after closing the dialog.
+ function prepareTicket(){
+   if(on&&entitled&&ctx&&!document.hidden&&s.page==='card'&&$('#preview-choice')){
+     buffer('paper').catch(()=>{});
+   }
+ }
+ function play(key,delay=95,direct=false){
   stop();
   if(!on||!entitled||!key||document.hidden||!ctx)return;
   const stamp=intent,asked=performance.now();queued=key;
@@ -177,7 +184,10 @@ const roomAudio=(()=>{
     const b=await request;
     if(stamp!==intent||!on||document.hidden||!entitled)return;
     queued='';
-    if(performance.now()-asked>(key==='ticket'?420:1600)||ctx.state!=='running'){expired++;return}
+    // Only an explicit switch-on may wait longer for a cold connection.
+    // A changed intent, mute, blur or another room cancels the request above.
+    const limit=direct?8000:key==='ticket'?420:1600;
+    if(performance.now()-asked>limit||ctx.state!=='running'){expired++;return}
     const bus=graph(ctx,key,b,ctx.destination,flat||failed?null:pose);
     bus.node.onended=()=>{
       if(live===bus)live=null;
@@ -196,12 +206,13 @@ const roomAudio=(()=>{
   const key=cue();
   if(!key){stop();return}
   if(previous!==key)play(key);
+  prepareTicket();
   previous=key;
  }
  function toggle(){
   on=!on;pref.set('sound',on);sync();
   $('#sound-message').textContent=on?'Звук включён':'Звук выключен';
-  if(on){unlock();play(cue()||'hall',35)}
+  if(on){unlock();play(cue()||'hall',35,true);prepareTicket()}
   else pause();
  }
  function pause(){
