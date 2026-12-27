@@ -1,6 +1,6 @@
 import * as T from './vendor/three.js';
-import {palette} from './materials.js?v=10';
-import {build} from './hall.js';
+import {palette} from './materials.js?v=16';
+import {build} from './hall.js?v=16';
 
 // Shift the optical axis into the portion of the image left free by the text.
 // In order: eye Y, Z, focal length in CSS px, principal point X/Y, film,
@@ -18,12 +18,17 @@ function pose(name,w,h,panel,route='home'){
  if(name==='K1')return [2.19,9.30,phone?Math.min(w*.956,h*.57):Math.min(w*.675,h*1.083),w/2,phone?Math.min(h*.262,(h-352)*.48):h*.258,0,0,0,0];
  if(name==='F')return [2.16,7.99,Math.min(w*.318,h*.69),w*.50,h*(phone?.328:.368),0,0,Math.PI,0];
  const viewport=document.getElementById('space').clientHeight;
- const slot=phone?(viewport<=470?132:Math.max(156,Math.min(248,viewport*.256))):Math.min(h,viewport);
+ const slot=phone&&route==='afisha'?Math.max(128,Math.min(186,viewport*.20)):phone?(viewport<=470?132:Math.max(156,Math.min(248,viewport*.256))):Math.min(h,viewport);
  const top=phone?53:(slot<=670?60:98),base=phone?slot-6:slot-(slot<=670?68:Math.min(125,slot*.15));
  const col=phone?w:route==='talk'?w-Math.min(w*.44,620)-Math.min(68,w*.04167):w-panel;
  const mid=col/2,cy=(top+base)/2,span=base-top;
  if(inFoyer(name)){
    const [[x,y,z],[tx,ty,tz],v,u]=foyerViews[name];
+   if(phone&&name==='F7'){
+     const d=Math.hypot(tx-x,tz-z),yaw=Math.PI+Math.atan2(tx-x,tz-z);
+     const f=Math.min(span/1.74,(col-245)/1.15+.18*span)*d;
+     return [y,z,Math.max(24,f),mid,cy+(2.01-y)*Math.max(24,f)/d,0,0,yaw,x];
+   }
    if(phone&&name==='F5'&&(route==='family'||route==='card')){
      // Bring the front edge of the table into reach without occluding navigation.
      const tx=3.43,tz=10.772,ty=1.635,d=Math.hypot(tx-x,tz-z);
@@ -46,7 +51,7 @@ function pose(name,w,h,panel,route='home'){
  const f=Math.min(col*(phone?.81:1.055),span*1.85,h*.985);
  return [eye,6.04,f,mid,cy+(2.55-eye)*f/7.73,1,0,0,0];
 }
-export async function makeView(canvas,gl,{detailClick,change,failed,ready,onIntro,settled,hover}){
+export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready,onIntro,settled,hover}){
   let lost=false,error=null;
   const renderer=new T.WebGLRenderer({canvas,context:gl,alpha:false,antialias:false});
   renderer.debug.onShaderError=(gl,p,vs,fs)=>{
@@ -115,41 +120,68 @@ export async function makeView(canvas,gl,{detailClick,change,failed,ready,onIntr
   const moods={neutral:[0,0,0],cinema:[1,0,0],talk:[0,1,0],family:[0,0,1]};
   let lighting='neutral';
   const power=materials.uniforms.mood.value;
-  let winter=null;
-  assets.state.winter='idle';
-  function filmTexture(){
-    if(!winter){
-      assets.state.winter='loading';
-      winter=new T.TextureLoader().loadAsync('./assets/winter.webp').then(tex=>{
-        materials.uniforms.forest.value=tex;
-        assets.state.winter='ready';
-      }).catch(e=>{assets.state.winter='error';winter=null;throw e;});
-    }
-    return winter;
+  // The chosen plate and a single GPU sampler belong to this session view.
+  let plate=null, texture=null, bound='', epoch=0;
+  assets.state.plate='idle';
+  function resetSampler(){
+    materials.uniforms.forest.value=materials.uniforms.grain.value;
+    if(texture)texture.dispose();
+    texture=null;bound='';
+    materials.uniforms.screenKind.value=0;
+  }
+  function screenFallback(id){
+    if(id!==epoch||pending!=='K3')return;
+    bound=plate.key;assets.state.plate='fallback';
+    materials.uniforms.screenKind.value=-1;
+    materials.uniforms.tint.value.set(206,154,90);
+    waitFor(null);
+    if(active&&!lost&&!running&&aim==='K3'){draw(destination());settled()}
+  }
+  function startPlate(id){
+    resetSampler();
+    const chosen=plate;
+    assets.state.plate='loading';
+    materials.uniforms.tint.value.fromArray(chosen.tone);
+    new T.TextureLoader().loadAsync(chosen.src).then(tex=>{
+      if(id!==epoch||pending!=='K3'){tex.dispose();return}
+      texture=tex;bound=chosen.key;
+      materials.uniforms.forest.value=tex;
+      materials.uniforms.screenKind.value=bound==='winter'?1:2;
+      assets.state.plate='ready';
+      waitFor(null);
+      if(active&&!lost&&!running&&aim==='K3'){draw(destination());settled()}
+    },()=>screenFallback(id)).catch(fail);
   }
   let pending=null,watchdog;
   function waitFor(key){
+    epoch++;
     pending=key;clearTimeout(watchdog);
     if(!key){delete canvas.dataset.wait;return}
+    const id=epoch;
     canvas.dataset.wait=inFoyer(key)?'foyer':'screen';
     watchdog=setTimeout(()=>{
-      if(active&&!lost&&aim===key)fail(Error('Истекло время ожидания модели'));
+      if(active&&!lost&&aim===key&&id===epoch){
+        if(key==='K3')screenFallback(id);
+        else fail(Error('Истекло время ожидания модели'));
+      }
     },12000);
   }
   function need(key){
-    return inFoyer(key)&&!lobby.length||key==='K3'&&assets.state.winter!=='ready';
+    return inFoyer(key)&&!lobby.length||key==='K3'&&bound!==plate.key;
   }
   function ensure(key){
     if(pending===key)return;
     waitFor(key);
-    (inFoyer(key)?assets.open():filmTexture()).then(()=>{
-      if(pending!==key)return;
+    const id=epoch;
+    if(key==='K3'){startPlate(id);return}
+    assets.open().then(()=>{
+      if(id!==epoch)return;
       waitFor(null);
       if(active&&!lost&&!running&&aim===key){draw(destination());settled()}
     }).catch(()=>{
-      if(pending!==key)return;
+      if(id!==epoch)return;
       waitFor(null);
-      if(active&&!lost&&aim===key)fail(Error(inFoyer(key)?'Не загружено фойе':'Не загружена проекция'));
+      if(active&&!lost&&aim===key)fail(Error('Не загружено фойе'));
     });
   }
   const pickables=[mic,deck,projection],rc=new T.Raycaster();
@@ -178,12 +210,12 @@ export async function makeView(canvas,gl,{detailClick,change,failed,ready,onIntr
   function probe(){
     return Object.fromEntries(Object.entries(targets).map(([k,v])=>[k,project(v)]));
   }
-  const obs=()=>({...stats,frames,aim,lighting,levels:power.toArray(),running:running||!!pending,models:assets.state,active,lost,valid,width,height,quality,refining:refineTimer!==null,actualRatio:renderer.getPixelRatio(),cue:materials.uniforms.cue.value,
+  const obs=()=>({...stats,frames,aim,lighting,levels:power.toArray(),running:running||!!pending,models:assets.state,plate:aim==='K3'?bound:'',topic:materials.uniforms.topic.value,active,lost,valid,width,height,quality,refining:refineTimer!==null,actualRatio:renderer.getPixelRatio(),cue:materials.uniforms.cue.value,
     cards:cards.filter(o=>o.visible).map(o=>({id:o.name,...project(o.position.toArray())})),
     shelves:aim==='F4'?[0,1,2,3,4].map(i=>project([-3.51,2.434-i*.403,11.115])):[],
     position:camera.position.toArray(), focal:current?.[2], projection:current?.[5],pose:current,goal:width?destination():null,pending,objects:probe(),
     render:{calls:renderer.info.render.calls,triangles:renderer.info.render.triangles},
-    geometry:renderer.info.memory.geometries, textures:renderer.info.memory.textures});
+    audience:assets.seats.mesh.visible?2:0,turn:assets.seats.turn.value,geometry:renderer.info.memory.geometries, textures:renderer.info.memory.textures});
   let measuredDpr;
   function measure(){
     measuredDpr=devicePixelRatio;
@@ -204,16 +236,21 @@ export async function makeView(canvas,gl,{detailClick,change,failed,ready,onIntr
       state=pose('K1',width,height,panel);
     }
     materials.uniforms.travel.value=lite&&renderer.getPixelRatio()<quality?1:0;
-    current=state;
+    current=state;onPose(state);
     const [eye,z,f,cx,cy,film,close,yaw,x]=state;
     camera.position.set(x,eye,z);camera.rotation.y=yaw;
     camera.fov=360/Math.PI*Math.atan(height/(2*f));
     camera.setViewOffset(width,height,width/2-cx,height/2-cy,width,height);
     camera.updateMatrixWorld(true);
     assets.select(yaw!==0);
+    // Only the establishing view contains seats. Let the conversation
+    // finish as the stage light comes up, with no idle animation loop.
+    assets.seats.mesh.visible=z>8.3&&yaw===0&&aim==='K1';
+    const gaze=Math.max(0,Math.min(1,(light-.11)/.83));
+    assets.seats.turn.value=1-gaze*gaze*(3-2*gaze);
     cards.forEach((card,i)=>{card.visible=!!currentRows[i]&&yaw!==0&&aim==='F5'});
     mic.position.x=film*3.98;mic.position.z=-film*1.24;
-    materials.uniforms.show.value=assets.state.winter==='ready'?film:0;
+    materials.uniforms.show.value=bound?film:0;
     materials.uniforms.closeUp.value=close;
     const crop=selectedRoute==='card'||selectedRoute==='family'||['afisha','cinema','lectures','times','about','contact'].includes(selectedRoute);
     if(crop&&width<=760&&height>270)renderer.setScissor(0,height-270,width,270);
@@ -229,14 +266,49 @@ export async function makeView(canvas,gl,{detailClick,change,failed,ready,onIntr
     lastSurface=width+':'+height;
     frames++;
   }
-  // Движение по огням прохода. Поворота и увеличения картинки нет.
-  // Оптический центр меняется с высотой взгляда, геометрия остаётся на месте.
+  const ease=t=>t*t*t*(10+t*(-15+6*t));
+  // Position, focal length and the optical shift are separate controls.
+  // Stick to the original end poses, including the limits on a narrow phone.
+  function dolly(a,b,t){
+    const u=ease(t),v=ease(Math.min(1,t*1.08));
+    const q=b.map((value,i)=>a[i]+(value-a[i])*u);
+    const bell=16*t*t*(1-t)*(1-t);
+    const lobbyShot=a[7]!==0;
+    const dx=b[8]-a[8],dz=b[1]-a[1],metres=Math.hypot(dx,dz);
+    const bend=Math.min(1,metres/2.5)*bell;
+    // In the foyer, step back from furniture while following the line of
+    // the displays. In the auditorium the camera stays within the aisle.
+    if(lobbyShot){
+      q[1]-=bend*Math.min(.36,Math.abs(dx)*.086+.054);
+      q[8]+=bend*dz*.035;
+    }else{
+      q[8]+=.124*bend;
+    }
+    q[0]+=bend*(lobbyShot?.062:.052);
+    q[2]=Math.exp(Math.log(a[2])*(1-u)+Math.log(b[2])*u)*(1-.038*bend);
+    q[3]=a[3]+(b[3]-a[3])*v;
+    q[4]=a[4]+(b[4]-a[4])*v;
+    if(lobbyShot)q[7]+=.029*bend*Math.sign(dx);
+    return q;
+  }
+  // Fade through the room's dark background at a doorway. Only the WebGL
+  // canvas fades, leaving all text, focus and controls immediately available.
+  function dim(alpha){
+    if(alpha<1){
+      canvas.style.transition='none';
+      canvas.style.opacity=String(alpha);
+    }else{
+      canvas.style.removeProperty('opacity');
+      canvas.style.removeProperty('transition');
+    }
+  }
   function entrance(t){
     const end=pose('K1',width,height,panel);
-    const smooth=t*t*t*(10.+t*(-15.+6.*t));
-    const offset=1-smooth;
+    const offset=1-ease(t),arc=16*t*t*(1-t)*(1-t);
     end[1]+=offset*(width<=760?1.13:1.55);
-    end[0]+=offset*.17-.035*Math.sin(t*Math.PI);
+    end[0]+=offset*.17-.047*arc;
+    end[8]+=offset*(width<=760?-.136:-.219)+.037*arc;
+    end[2]*=1-.042*offset;
     end[4]-=offset*(width<=760?10:17);
     const u=Math.min(1,Math.max(0,(t-.0625)/.76));
     const light=u*u*(3-2*u);
@@ -289,6 +361,7 @@ export async function makeView(canvas,gl,{detailClick,change,failed,ready,onIntr
     },software?130:70);
   }
   function stop(rescale=true){
+    dim(1);
     cancelDetail();
     finishIntro(false);
     release();
@@ -306,8 +379,14 @@ export async function makeView(canvas,gl,{detailClick,change,failed,ready,onIntr
     stop();power.fromArray(moods[lighting]);draw(destination());settled();
   }
   function destination(){return pose(aim,width,height,panel,selectedRoute)}
-  function move(next,quiet=false,instant=false,route='home',rows=currentRows,mood=lighting){
-    const changed=tableSetup(next==='F5'?rows:[]);
+  function move(next,quiet=false,instant=false,route='home',rows=currentRows,mood=lighting,art=plate){
+    const refresh=plate?.key!==art?.key;
+    const topic=art?.topic||0;
+    const changed=tableSetup(next==='F5'?rows:[])||refresh||materials.uniforms.topic.value!==topic;
+    if(refresh&&pending==='K3')waitFor(null);
+    if(aim!=='K3'&&next==='K3'&&assets.state.plate==='fallback')bound='';
+    plate=art;
+    materials.uniforms.topic.value=topic;
     const different=mood!==lighting;
     lighting=mood;
     const origin=power.clone(),target=new T.Vector3(...moods[mood]);
@@ -327,9 +406,9 @@ export async function makeView(canvas,gl,{detailClick,change,failed,ready,onIntr
     const wasMoving=running;
     stop(false);
     canvas.style.cursor='';hover(null);
-    const cross=inFoyer(last)!==inFoyer(aim)||current&&Boolean(current[7])!==inFoyer(aim);
+    const cross=!!current&&Boolean(current[7])!==inFoyer(aim);
     // A cut at the threshold keeps the spectator out of the wall and avoids a 180° spin.
-    const cut=cross||last===aim;
+    const cut=last===aim&&!wasMoving&&!cross;
     if(!current||instant||quiet||cut&&!different||need(aim)&&inFoyer(aim)||document.hidden){
       power.copy(target);
       scale(quality);
@@ -337,8 +416,8 @@ export async function makeView(canvas,gl,{detailClick,change,failed,ready,onIntr
     }
     const start=cut?dest.slice():current.slice(),fromLight=materials.uniforms.cue.value;
     const travel=Math.hypot(start[8]-dest[8],start[1]-dest[1],start[0]-dest[0]);
-    const duration=cut?460:Math.round(Math.min(wasMoving?405:625,355+travel*32));
-    const record=flight={from:last,to:aim,dt:[],duration,interrupted:false,start,end:dest};
+    const duration=cross?(wasMoving?240:330):cut?405:Math.round(Math.min(wasMoving?390:625,375+travel*39));
+    const record=flight={kind:cross?'threshold':cut?'light':'dolly',from:last,to:aim,dt:[],duration,interrupted:false,start,end:dest};
     if(stats.runs.length>=50)stats.runs.shift();stats.runs.push(record);
     let begun;
     running=true;
@@ -348,7 +427,7 @@ export async function makeView(canvas,gl,{detailClick,change,failed,ready,onIntr
         if(begun===undefined){
           begun=now;
           // Changing the backing buffer clears the canvas. Do it in the frame that draws it.
-          scale(flightRatio());
+          if(!cross)scale(flightRatio());
         }
         if(sync&&now-begun<duration&&gl.clientWaitSync(sync,0,0)===gl.TIMEOUT_EXPIRED){
           raf=requestAnimationFrame(animate);return;
@@ -357,14 +436,21 @@ export async function makeView(canvas,gl,{detailClick,change,failed,ready,onIntr
         if(record.prev===now){raf=requestAnimationFrame(animate);return}
         if(record.prev!==undefined)record.dt.push(now-record.prev);
         record.prev=now;
-        const t=Math.min((now-begun)/duration,1),k=t*t*(3-2*t);
-        if(t===1&&!lite&&!software)scale(quality);
-        power.lerpVectors(origin,target,k);
-        draw(t===1?dest:dest.map((value,i)=>start[i]+(value-start[i])*k),fromLight+(1-fromLight)*k);
+        const t=record.progress=Math.min((now-begun)/duration,1),k=ease(t);
+        if(cross){
+          dim(t<.42?1-ease(t/.42):ease((t-.42)/.58));
+          if(t>=.42&&!record.swapped){
+            power.copy(target);scale(quality);draw(dest);record.swapped=true;
+          }
+        }else{
+          if(t===1&&!lite&&!software)scale(quality);
+          power.lerpVectors(origin,target,k);
+          draw(t===1?dest:dolly(start,dest,t),fromLight+(1-fromLight)*k);
+        }
         if(t<1){
-          sync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();
+          if(!cross){sync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush()}
           raf=requestAnimationFrame(animate);
-        }else{running=false;delete record.prev;refine(record);settled()}
+        }else{running=false;dim(1);delete record.prev;refine(record);settled()}
       }catch(e){fail(e)}
     }
     raf=requestAnimationFrame(animate);
@@ -373,9 +459,27 @@ export async function makeView(canvas,gl,{detailClick,change,failed,ready,onIntr
     if(!active||lost)return;
     stop(false);measure();move(aim,reduce,true,selectedRoute);
   }
+  // The models lean in the vertex shader. Test the narrow occupied area
+  // at seat depth before picking the stage, which is several metres behind.
+  function inSeat(){
+    if(!assets.seats.mesh.visible)return false;
+    const {origin:o,direction:d}=rc.ray;
+    if(d.z>=0)return false;
+    const tilt=assets.seats.turn.value;
+    for(let i=0;i<2;i++){
+      const depth=((i?4.523:4.56)-o.z)/d.z;
+      const x=o.x+d.x*depth-(i?1.744:1.015);
+      const y=(o.y+d.y*depth-.113)/(i?1.022:.973);
+      const lean=i?-.005:.025+tilt*.129;
+      if(((x-lean)/.124)**2+((y-1.222)/.141)**2<1)return true;
+      if(y>.72&&((x-lean*.61)/.257)**2+((y-.866)/.244)**2<1)return true;
+    }
+    return false;
+  }
   function ray(x,y){
     if(!active||lost||running||pending||(!['home','explore','foyer','about','family'].includes(selectedRoute)&&!(selectedRoute==='card'&&aim==='F5')))return;
     rc.setFromCamera(new T.Vector2(x/width*2-1,1-y/height*2),camera);
+    if(inSeat())return null;
     if(aim==='F5'){
       const hit=rc.intersectObjects(cards.filter(card=>card.visible),false)[0];
       return hit?{kind:'paper',id:hit.object.name}:null;

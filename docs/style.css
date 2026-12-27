@@ -884,3 +884,67 @@ body[data-mode=flat]:not([data-page=home]) #light:after{display:none}
  body:not([data-mode=flat]) #address{height:51px}
  body:not([data-mode=flat]) #stamp{display:none}
 }
+
+/* Этап 14. Общий список с компактными фильтрами и сохранением выбора. */
+.filters #filter-options{display:contents}
+.programme .moreFilters,.programme .applied{display:none}
+#still.programmePrint{object-fit:contain;background:radial-gradient(ellipse at center,#604530,#1d1617 65%,#110f10);padding:3%}
+@media(max-width:1050px), (max-height:565px) {
+ .filters{grid-template-columns: minmax(0,1fr) minmax(0,1fr);gap:8px}
+ .programme .moreFilters{display:inline-flex;justify-content:center;gap:7px;min-height:46px;color:var(--ink);border:1px solid #827d70;border-radius:26px;font-size:15px}
+ .programme .moreFilters svg{width:18px;height:18px}
+ .programme .moreFilters[aria-expanded=true]{background:var(--olive);color:#fff}
+ .programme .filters:not(.expanded) #filter-options{display:none}
+ .programme .applied{display:block;color:var(--olive);font-size:15px;padding-top:9px;font-weight:bold;overflow-wrap:anywhere}
+ .filters #genre{grid-column:auto;grid-row:auto}
+ .filters select{font-size:16px;height:46px;width:100%;padding-inline:10px}
+ .programme .panelNav{margin:0 0 7px;height:50px}
+ .programme .dateHead{margin:0 0 6px;padding:0;border:0}
+ .programme .dateHead b{font-size:17px}
+ .programme .headline .spark{width:25px;height:25px;margin-top:8px}
+ .programme .tally{min-height:34px;margin:2px 0}
+ .programme .tally+#list{margin-top:0}
+ .programme .day{font-size:18px;margin:5px 0 0;padding:0 0 7px}
+ .programme .entry{padding:10px 8px}
+ .programme .entry .row-title{font-size:22px}
+}
+@media(max-width:760px){
+ body[data-page=afisha]{--scene-height:clamp(128px,20dvh,186px)}
+ .panel.programme{padding-top:2px}
+ .programme .panelNav{margin-bottom:5px}
+ .panel.programme h2{font-size:clamp(29px,8.5vw,36px)}
+ body[data-page=afisha] .stops .step{top:22px}
+ .programme .entry .line{gap:10px}
+ .programme .tally{font-size:13px}
+}
+@media(min-width:761px) and (max-height:565px){
+ .programme .panelNav{height:44px;margin:0 0 5px}
+ .programme .headline{float:left;max-width:100%}
+ .programme .headline .spark{display:none}
+ .panel.programme h2{font-size:27px}
+ .programme .dateHead{justify-content:flex-end;clear:both;gap:12px}
+ body[data-page=afisha] .programme .dateHead{clear:none}
+ .programme .dateHead b{font-size:15px}
+ .programme .dateHead .calToggle{font-size:14px;gap:5px}
+ .programme .filters{clear:both}
+ .programme .day{margin-top:2px}
+ .programme .entry{padding-block:7px}
+}
+@media(max-width:760px){
+ [data-page=foyer] .marker{min-height:48px;max-width:151px;gap:6px;padding:8px 11px;background-clip:padding-box}
+ [data-page=foyer] .pinText span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ [data-page=foyer] .marker .number{font-size:12px}
+ [data-page=foyer] .p-about,[data-page=foyer] .p-family{top:12.5%}
+ #still.programmePrint{padding:53px 42px 10px}
+}
+.filters select{appearance:none;-webkit-appearance:none;padding-right:26px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-size:5px 5px,5px 5px;background-position:calc(100% - 17px) 52%, calc(100% - 12px) 52%;background-repeat:no-repeat}
+.filters .on option{background:var(--paper);color:var(--ink)}
+
+#passage{position:absolute;z-index:-1;pointer-events:none;contain:strict}
+body:not([data-mode=live]) #passage,body[data-motion=still] #passage{display:none}
+@media(prefers-reduced-motion:reduce){#passage{display:none}}
+@media(max-width:760px){
+ .doorTag .doorLink{padding:0;width:44px;height:44px;min-height:44px;font-size:0;gap:0;border-radius:50%}
+ .doorTag .doorLink svg:first-child{width:21px;height:21px}
+ .doorTag .doorLink svg:last-child{display:none}
+}

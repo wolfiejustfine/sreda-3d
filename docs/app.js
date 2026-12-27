@@ -38,9 +38,85 @@ const roomAudio=(()=>{
  const sources={hall:'assets/hall.wav',seat:'assets/seat.wav',projector:'assets/projector.wav',paper:'assets/paper.wav'};
  const Context=window.AudioContext||window.webkitAudioContext;
  const cache=new Map();
- let ctx=null,on=!!Context&&pref.get('sound'),intent=0,live=null,timer=0,last='',queued='',occurrences=0,failures=0;
- let entitled=false,previous='';
- const report=()=>({on,ready:entitled,context:ctx?.state||'idle',current:live?.key||'',queued,starts:occurrences,failures,loaded:[...cache.keys()]});
+ let ctx=null,on=!!Context&&pref.get('sound'),intent=0,live=null,timer=0,queued='',occurrences=0,failures=0;
+ let entitled=false,previous='',pose=null,latest=null,expired=0;
+ // Anchor sounds to the existing second row, booth and worktable. Treat the
+ // ticket like a prop held by the visitor, and keep the original stereo hall.
+ const anchors={seat:[1.65,1.04,4.52],projector:[-2.20,3.01,8.52],paper:[3.84,1.46,10.96]};
+ function locationOf(key,cam){
+   if(key==='ticket')return [.22,-.31,-.54];
+   if(!anchors[key])return [0,0,-1];
+   // Do not play a new source from the previous room during the fade.
+   if(!cam||Boolean(cam[7])!==(key==='paper'))return {seat:[1.65,-.95,3.8],paper:[-.72,-.44,-2.62],projector:[-2.20,1.58,2.48]}[key];
+   const [x,y,z]=anchors[key],dx=x-cam[8],dz=z-cam[1],co=Math.cos(cam[7]),si=Math.sin(cam[7]);
+   return [co*dx-si*dz,y-cam[0],si*dx+co*dz];
+ }
+ function spatial(bus,key,cam,snap){
+   if(key==='hall')return;
+   const [x,y,z]=locationOf(key,cam),d=Math.hypot(x,y,z),t=bus.ctx.currentTime;
+   const amp=1/(1+.092*Math.max(0,d-.75)),cut=Math.min(13500,14700/(1+.14*d));
+   const adjust=(param,value)=>snap?param.setValueAtTime(value,t):param.setTargetAtTime(value,t,.042);
+   const p=bus.source;
+   if(p.positionX){adjust(p.positionX,x);adjust(p.positionY,y);adjust(p.positionZ,z)}
+   else p.setPosition(x,y,z);
+   adjust(bus.range.gain,amp);
+   adjust(bus.filter.frequency,cut);
+   bus.xyz=[x,y,z];bus.distance=d;bus.dry=amp;
+ }
+ function graph(engine,key,b,dest,cam){
+   const parts=[];
+   const put=obj=>{parts.push(obj);return obj};
+   const volume=v=>{const g=put(engine.createGain());g.gain.value=v;return g};
+   const node=put(engine.createBufferSource()),env=volume(0),bus={ctx:engine,key,node,env,xyz:null};
+   const total=volume(({hall:.61,seat:.91,projector:1.04,paper:1.06,ticket:1.12})[key]);
+   const cleanup=()=>{for(const n of parts)n.disconnect()};
+   bus.cleanup=cleanup;
+   node.buffer=b;node.connect(env);total.connect(dest);
+   if(key==='hall')env.connect(total);
+   else{
+     // A point source has no built-in stereo width. Fold its two input
+     // channels down before spatialisation, then reflect from both walls.
+     const mono=volume(1);
+     mono.channelCount=1;mono.channelCountMode='explicit';env.connect(mono);
+     const filter=bus.filter=put(engine.createBiquadFilter());
+     filter.type='lowpass';filter.Q.value=-2;
+     const dry=bus.range=volume(1);
+     mono.connect(filter);filter.connect(dry);
+     function position(){
+       const n=put(engine.createPanner());n.panningModel='equalpower';
+       n.distanceModel='inverse';n.rolloffFactor=0;return n;
+     }
+     const direct=bus.source=position();dry.connect(direct);direct.connect(total);
+     spatial(bus,key,cam,true);
+     // Reflected paths arrive later and carry less high-frequency energy.
+     const short=key==='ticket'||key==='paper';
+     for(const side of [-1,1]){
+       const echo=put(engine.createDelay(.09)),wall=position(),soft=put(engine.createBiquadFilter());
+       soft.type='lowpass';soft.frequency.value=side<0?3150:2350;soft.Q.value=-3;
+       echo.delayTime.value=(side<0?.024:.042)*(short?.56:1);
+       const wet=volume((side<0?.143:.104)*(short?.65:1));
+       wall.setPosition(side*2.9,.45,-1.7);
+       filter.connect(echo);echo.connect(soft);soft.connect(wet);wet.connect(wall);wall.connect(total);
+     }
+   }
+   const offset=key==='ticket'?.187:0;
+   const seconds=key==='ticket'?Math.min(.52,b.duration-offset):b.duration;
+   bus.play=()=>{
+     const t=engine.currentTime,gate=env.gain;
+     gate.setValueAtTime(0,t);
+     gate.linearRampToValueAtTime(1,t+(key==='ticket'?.009:.016));
+     gate.setValueAtTime(1,t+seconds-(key==='ticket'?.102:.080));
+     gate.linearRampToValueAtTime(0,t+seconds-.006);
+     node.start(t,offset,seconds);
+   };
+   return bus;
+ }
+ function track(next){
+   pose=next;
+   if(live&&live.key!=='hall')spatial(live,live.key,next,false);
+ }
+ const report=()=>({on,ready:entitled,context:ctx?.state||'idle',current:live?.key||'',queued,starts:occurrences,failures,expired,
+   loaded:[...cache.keys()],source:live?.xyz||null,distance:live?.distance||0,latest});
  function sync(){
   for(const el of $$('[data-do=sound]')){
    el.disabled=!Context;
@@ -52,12 +128,13 @@ const roomAudio=(()=>{
  function stop(now=false){
   clearTimeout(timer);intent++;queued='';
   if(live){
-   const {node,gain}=live;live=null;
-   const t=ctx.currentTime;
-   gain.gain.cancelScheduledValues(t);
-   gain.gain.setTargetAtTime(0,t,.004);
-   node.stop(now?t:t+.024);
-   if(now){node.disconnect();gain.disconnect()}
+   const bus=live;live=null;
+   const t=ctx.currentTime,g=bus.env.gain;
+   if(g.cancelAndHoldAtTime)g.cancelAndHoldAtTime(t);
+   else{const v=g.value;g.cancelScheduledValues(t);g.setValueAtTime(v,t)}
+   g.linearRampToValueAtTime(0,t+.021);
+   try{bus.node.stop(now?t:t+.025)}catch{}
+   if(now)bus.cleanup();
   }
  }
  function block(message){
@@ -73,29 +150,41 @@ const roomAudio=(()=>{
    entitled=true;
   }catch{block('Браузер не разрешил воспроизведение звука.')}
  }
+ async function load(src){
+   if(src.startsWith('data:')){
+     const raw=atob(src.slice(src.indexOf(',')+1)),bytes=new Uint8Array(raw.length);
+     for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+     return bytes.buffer;
+   }
+   const r=await fetch(src,{credentials:'omit'});
+   if(!r.ok)throw Error('audio');return r.arrayBuffer();
+ }
  function buffer(key){
   if(!cache.has(key)){
-   const promise=fetch(sources[key],{credentials:'omit'}).then(r=>{
-    if(!r.ok)throw Error('audio');return r.arrayBuffer();
-   }).then(data=>ctx.decodeAudioData(data)).catch(e=>{cache.delete(key);throw e});
+   const promise=load(sources[key]).then(data=>ctx.decodeAudioData(data)).catch(e=>{cache.delete(key);throw e});
    cache.set(key,promise);
   }
   return cache.get(key);
  }
- function play(key,delay=125){
+ function play(key,delay=95){
   stop();
   if(!on||!entitled||!key||document.hidden||!ctx)return;
-  const stamp=intent;queued=key;
+  const stamp=intent,asked=performance.now();queued=key;
+  const request=buffer(key==='ticket'?'paper':key);
+  request.catch(()=>{}); // A cancelled gesture may leave a failed request behind.
   timer=setTimeout(async()=>{
    try{
-    const b=await buffer(key);
+    const b=await request;
     if(stamp!==intent||!on||document.hidden||!entitled)return;
-    const gain=ctx.createGain(),node=ctx.createBufferSource();
-    node.buffer=b;node.connect(gain);gain.connect(ctx.destination);
-    const t=ctx.currentTime;
-    gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(key==='hall'?.64:.93,t+.018);
-    node.onended=()=>{node.disconnect();gain.disconnect();if(live?.node===node)live=null};
-    live={node,gain,key};queued='';node.start();occurrences++;
+    queued='';
+    if(performance.now()-asked>(key==='ticket'?420:1600)||ctx.state!=='running'){expired++;return}
+    const bus=graph(ctx,key,b,ctx.destination,flat||failed?null:pose);
+    bus.node.onended=()=>{
+      if(live===bus)live=null;
+      setTimeout(bus.cleanup,68);
+    };
+    live=bus;bus.play();occurrences++;
+    latest={key,source:bus.xyz,distance:bus.distance||0,wait:Math.round(performance.now()-asked)};
    }catch{if(stamp===intent)block('Не удалось воспроизвести звук. Зал доступен без звука.')}
   },delay);
  }
@@ -104,11 +193,8 @@ const roomAudio=(()=>{
   return ({cinema:'projector',talk:'seat',family:'paper'})[climate()]||'hall';
  }
  function change(){
-  const key=cue(),id=s.page+'-'+key;
-  if(id===last)return;
-  last=id;
+  const key=cue();
   if(!key){stop();return}
-  // Opening the menu, going back to the same object or changing a date never replays a cue.
   if(previous!==key)play(key);
   previous=key;
  }
@@ -130,7 +216,9 @@ const roomAudio=(()=>{
  document.addEventListener('keydown',e=>{if(['Enter',' ','Escape','ArrowLeft','ArrowRight'].includes(e.key))gesture(e)},true);
  document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
  window.addEventListener('pagehide',pause);
- return {sync,report,toggle,change,stop};
+ window.addEventListener('blur',pause);
+ return {sync,report,toggle,change,stop,track,ticket:()=>play('ticket',0),
+  endTicket:()=>{if(queued==='ticket'||live?.key==='ticket')stop()}};
 })();
 let manualQuiet=pref.get('still');
 let quiet=motionPref.matches||manualQuiet,flat=pref.get('flat'),failed='',view=null,loaded=false,busy=false;
@@ -166,11 +254,11 @@ function beginIntro(repeat){
  if(!(repeat?view.startIntro():view.enable(true,true)))endIntro('off',false);
 }
 const timings={afisha:null,first3d:null,instances:0};
-const diagnostic=()=>({...timings,release:$('meta[name="sreda-release"]').content,sound:roomAudio.report(),lighting:climate(),intro:{...intro},mode:body.dataset.mode,page:s.page,place:placeOf(s),date:s.sel,error:failed,quiet,scene:view?.obs()});
+const diagnostic=()=>({...timings,release:$('meta[name="sreda-release"]').content,sound:roomAudio.report(),lighting:climate(),intro:{...intro},mode:body.dataset.mode,page:s.page,place:placeOf(s),date:s.sel,error:failed,quiet,passage:passage.report(),scene:view?.obs()});
 Object.defineProperty(window,'sredaStatus',{value:diagnostic});
 const keys=entries.map(([key])=>key);
 const linkTo=state=>state.page==='about'&&state.book!=='mission'?'#about/'+state.book:state.page==='card'?(state.directEvent?'#event/'+state.directEvent:'#session/'+state.sel):state.page==='times'?'#tickets':'#'+state.page;
-const base={page:'home',place:'',day:'',genre:'',sel:'',focus:'',scroll:0,outer:0,depth:0,previous:'',sreda:11,book:'mission',slide:0,familyAge:'',version,age:'',calendar:false,month:'',directEvent:''};
+const base={page:'home',place:'',day:'',genre:'',sel:'',focus:'',scroll:0,outer:0,depth:0,previous:'',sreda:11,book:'mission',slide:0,familyAge:'',version,age:'',calendar:false,month:'',directEvent:'',filterOpen:false};
 const placeOf=state=>state.place||({times:'tickets',lectures:'talk'}[state.page])||
   (keys.includes(state.page)?state.page:state.page==='card'?(event(byId(state.sel)).family?'family':event(byId(state.sel)).genre==='Лекция'?'talk':'cinema'):'');
 function fromURL(){
@@ -234,7 +322,7 @@ function go(page,el,sel,extras={}){
     s.place='tickets';
     s.page=s.sel?'card':'times';
   }
-  if(listPages.includes(s.page)){s.day=s.genre=s.age=s.month='';s.calendar=false;if(extras.age)s.age=extras.age}
+  if(listPages.includes(s.page)){s.day=s.genre=s.age=s.month='';s.calendar=false;s.filterOpen=false;if(extras.age)s.age=extras.age}
   history.pushState(s,'',linkTo(s));
   paint(false,stepping?el.id:'');
 }
@@ -363,7 +451,14 @@ function positionDetails(){
    el.style.top=pt.y+'px';
   });
  }else{
-  const pt=view.project([1.52,1.959,13.16]);
+  const phone=innerWidth<=760;
+  const pt=view.project([1.521,phone?1.98:.935,13.16]);
+  if(!phone)pt.y=Math.max(pt.y,view.project([.98,1.39,13.16]).y+40);
+  if(phone){
+    const edge=view.project([.983,1.98,13.16]);
+    pt.x=Math.min(innerWidth-90,edge.x+35);
+    group.querySelector('a').setAttribute('aria-label','Построить маршрут до Ленина, 3');
+  }
   group.style.left=pt.x+'px';group.style.top=pt.y+'px';
  }
  group.hidden=false;
@@ -433,9 +528,10 @@ function showReview(){
  $('.review-venue').textContent=q.venue;
  $('.review-note').textContent=warning(q);
  $('.review-block').textContent=free?'Запись отключена. Регистрация не создана.':'Продажа отключена. Места не забронированы.';
- review.showModal();
+ review.showModal();roomAudio.ticket();
  $('#review-return').focus({preventScroll:true});
 }
+review.addEventListener('close',roomAudio.endTicket);
 $('#review-close').onclick=$('#review-return').onclick=closeReview;
 review.addEventListener('click',ev=>{
  if(ev.target!==review)return;
@@ -473,8 +569,11 @@ function filters(){
  const screenings=pool(),days=[...new Set(screenings.map(a=>a.date_local))],genres=[...new Set(screenings.map(a=>event(a).genre))];
  const selector=(id,caption,items,format,label=caption)=>'<select id="'+id+'" aria-label="'+label+'" class="'+(s[id]?'on':'')+'"><option value="">'+caption+'</option>'+
    items.map(k=>'<option value="'+safe(k)+'" '+(k===s[id]?'selected':'')+'>'+format(k)+'</option>').join('')+'</select>';
- return '<div class="filters">'+selector('day','Все даты',days,k=>day({date_local:k})+(days[0].slice(0,4)!==days.at(-1).slice(0,4)?' '+k.slice(0,4):''))+
-   selector('genre','Все жанры',genres,safe)+selector('age','Возраст',['0','6','12','16','18'],k=>({'0':'0–5 лет','6':'6–11 лет','12':'12–15 лет','16':'16–17 лет','18':'18 лет и старше'})[k],'Возраст зрителя')+'</div>';
+ const active=[s.age,s.genre].filter(Boolean).length;
+ const summary=[s.genre,s.age?({'0':'0–5 лет','6':'6–11 лет','12':'12–15 лет','16':'16–17 лет','18':'18 лет и старше'})[s.age]:''].filter(Boolean).join(' · ');
+ const opener=btn('more-filters','filters',icon('sliders')+'Фильтры'+(active?' · '+active:''),'moreFilters','aria-controls="filter-options" aria-expanded="'+!!s.filterOpen+'"');
+ return '<div class="filters'+(s.filterOpen?' expanded':'')+'">'+selector('day','Все даты',days,k=>day({date_local:k})+(days[0].slice(0,4)!==days.at(-1).slice(0,4)?' '+k.slice(0,4):''))+
+   opener+'<div id="filter-options">'+selector('genre','Все жанры',genres,safe)+selector('age','Возраст',['0','6','12','16','18'],k=>({'0':'0–5 лет','6':'6–11 лет','12':'12–15 лет','16':'16–17 лет','18':'18 лет и старше'})[k],'Возраст зрителя')+'</div></div>'+(summary&&!s.filterOpen?'<div class="applied">'+safe(summary)+'</div>':'');
 }
 function pool(){
   return available().filter(a=>s.page==='cinema'?['Кино','Театр в кино'].includes(event(a).genre):s.page==='lectures'?event(a).genre==='Лекция':true)
@@ -670,9 +769,28 @@ function contact(){
   '<p class="finePrint">Если форма недоступна, следите за афишей во ВКонтакте или Telegram. Адрес и ориентир для входа указаны выше.</p><h3>Документы</h3>'+docs()+meta(),'contact');
 }
 // Reduced mode uses locally rendered, date-free views. There are no GLB requests on a saved flat visit.
+// Programme art is local to this edition. Unknown events use the house emblem.
+// No network address can enter the renderer via programme JSON.
+const plates={
+  E01:['Щелкунчик','winter','assets/winter.webp',[108,159,218]],
+  E02:['Я — Сергей Образцов','puppet','assets/plate-puppet.webp',[237,115,74]],
+  E03:['Большая арка','arc','assets/plate-arc.webp',[139,182,205]],
+  E07:['Мёртвые души','road','assets/plate-road.webp',[237,170,102]],
+  E09:['Праздничное открытие Культурного центра «Среда»','opening','assets/plate-opening.webp',[108,186,154]]
+};
+const house=['','house','assets/plate-house.webp',[227,176,112]];
+function artwork(){
+ const q=byId(s.sel),e=q&&event(q);
+ const a=e&&s.page==='card'&&Object.hasOwn(plates,e.id)?plates[e.id]:null;
+ const [,key,src,tone]=a&&a[0]===e.title?a:house;
+ const topic=e&&camera()==='K2'?({E05:1,E06:2,E08:3})[e.id]||0:0;
+ return {key,src,tone,topic};
+}
 const stills={
  ST:['assets/still-stage.jpg','assets/still-stage-m.jpg'],
  K2:['assets/still-talk.jpg','assets/still-talk-m.jpg'],
+ language:['assets/still-language.jpg','assets/still-language-m.jpg'],
+ calm:['assets/still-calm.jpg','assets/still-calm-m.jpg'],
  K3:['assets/still-film.jpg','assets/still-film-m.jpg'],
  F4:['assets/still-books.jpg','assets/still-books-m.jpg'],
  F5:['assets/still-desk.jpg','assets/still-desk-m.jpg'],
@@ -682,27 +800,163 @@ const stills={
 };
 $('#still').addEventListener('error',()=>{
  // Keep the original cover on a lost connection, and retry on the next visit.
+ const im=$('#still');
+ if(im.classList.contains('programmePrint')&&im.dataset.view&&!im.dataset.view.endsWith('house')){
+   im.dataset.view='K3house';im.src=house[2];return;
+ }
  $('#still').hidden=true;delete $('#still').dataset.view;
 });
 window.addEventListener('online',()=>{if(body.dataset.mode==='flat')stillFrame()});
 function stillFrame(){
  const image=$('#still'),cam=camera();
- const key=body.dataset.mode==='flat'&&stills[cam]?cam:'';
+ const frame=cam==='K2'?({2:'language',3:'calm'}[artwork().topic]||cam):cam;
+ const key=body.dataset.mode==='flat'&&stills[frame]?frame:'';
  image.hidden=!key;
  if(!key)return;
  const aspect=innerWidth<=760?1:0;
- if(image.dataset.view===key+aspect)return;
- image.dataset.view=key+aspect;
- image.src=stills[key][aspect];
+ const plate=key==='K3'?artwork():null;
+ const tag=key+aspect+(plate?.key||'');
+ if(image.dataset.view===tag)return;
+ image.dataset.view=tag;
+ image.classList.toggle('programmePrint',!!plate&&plate.key!=='winter');
+ image.src=plate&&plate.key!=='winter'?plate.src:stills[key][aspect];
 }
 function climate(){
  const place=placeOf(s);
  return ['cinema','talk','family'].includes(place)?place:'neutral';
 }
+// A passing shadow is light transmitted by the twelve door panes. Project
+// their actual world corners once at rest. The small alpha layer has no
+// pointer, keyboard, raycast or audio target. WebGL can stay asleep.
+const passage=(()=>{
+ const layer=$('#passage');
+ const state={phase:'idle',starts:0,ends:0,progress:0,frames:0,at:''};
+ let frame=0,timer=0,stamp='',origin=0,brush=null;
+ const duration=2350;
+ const allowed=()=>!quiet&&!document.hidden&&!flat&&!failed&&loaded&&view&&
+    body.dataset.mode==='live'&&(s.page==='foyer'||s.page==='contact');
+ function clear(){
+   cancelAnimationFrame(frame);clearTimeout(timer);frame=timer=0;
+   layer.hidden=true;brush=null;
+ }
+ function stop(leave=false){
+   clear();
+   if(leave){stamp='';state.at='';state.progress=0;state.phase='idle'}
+   else if(state.phase==='playing'||state.phase==='waiting')state.phase='stopped';
+ }
+ function prepare(){
+   if(!window.Path2D)return null;
+   // Dimensions taken from the door frame in both GLBs. The projecting
+   // faces of the wooden mullions sit a few cm in front of the glass.
+   const xs=[[1.002,1.240],[1.272,1.505],[1.537,1.77],[1.802,2.04]];
+   const ys=[[1.409,1.755],[1.787,2.133],[2.165,2.511]];
+   const pt=(x,y)=>view.project([x,y,13.175]);
+   const corners=xs.flatMap(([l,r])=>ys.map(([b,t])=>[pt(l,b),pt(r,b),pt(r,t),pt(l,t)]));
+   const bounds=corners.flat(),xx=bounds.map(p=>p.x),yy=bounds.map(p=>p.y);
+   const left=Math.min(...xx),top=Math.min(...yy),w=Math.max(...xx)-left,h=Math.max(...yy)-top;
+   if(!(w>6&&h>6&&w<2000&&h<2200))return null;
+   Object.assign(layer.style,{left:left+'px',top:top+'px',width:w+'px',height:h+'px'});
+   const ratio=Math.min(2.5,460/w,492/h);
+   layer.width=Math.ceil(w*ratio);layer.height=Math.ceil(h*ratio);
+   const out=layer.getContext('2d');
+   if(!out)return null;
+   const panes=new Path2D();
+   for(const corners4 of corners){
+     corners4.forEach(({x,y},i)=>panes[i?'lineTo':'moveTo']((x-left)*layer.width/w,(y-top)*layer.height/h));
+     panes.closePath();
+   }
+   out.clip(panes);
+   // Profile in millimetres. The crown, jaw, scarf, bent arm and programme
+   // follow separate pivots. A step moves the shoulders twice per stride.
+   const head=new Path2D('M-65 288 L-57 206 Q-84 178 -91 143 C-123 68 -66 13 -2 17 Q79 13 96 87 L98 111 117 143 99 150 102 161 97 169 99 177 94 197 Q89 211 54 207 L47 267Z');
+   const cap=new Path2D('M-86 146 Q-126 127 -126 89 C-176 48 -85 -3 -20 1 C40 0 90 14 107 58 L121 63 Q133 71 123 75 Q-36 68 -86 146Z');
+   const coat=new Path2D('M-63 208 Q-96 205 -111 228 L-98 266 Q-156 309 -148 426 L-164 718 -203 1040 163 1040 122 639 Q185 468 135 373 L62 266 86 237 Q76 212 36 218Z');
+   const wrap=new Path2D('M-93 213 Q-147 232 -166 294 Q-202 359 -248 376 L-222 415 Q-162 398 -133 344 L-60 270Z');
+   const sleeve=new Path2D('M-53 -10 Q-7 -74 46 -20 Q74 15 61 88 L48 310 Q21 372 -50 307 Q-72 181 -53 -10Z');
+   const ink=document.createElement('canvas');
+   ink.width=190;ink.height=200;
+   const g=ink.getContext('2d');
+   if(!g)return null;
+   // Small diffusion kernel approximates the broad penumbra on frosted glass.
+   const taps=[[0,0,.54]];
+   for(let j=0;j<8;j++){
+     const a=j*Math.PI/4;
+     taps.push([4*Math.cos(a),4*Math.sin(a),.067],[9*Math.cos(a),9*Math.sin(a),.025]);
+   }
+   return u=>{
+     const x=1.521+(.5-u)*2.12;
+     const stride=2*Math.PI*2.12*u/1.18,arm=Math.sin(stride);
+     const lift=.016*Math.cos(2*stride-.27);
+     const pos=pt(x,2.283+lift);
+     const unit=(pt(x,1.283+lift).y-pos.y)*ink.height/(h*1000);
+     g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,190,200);
+     g.setTransform(unit,0,0,unit,(pos.x-left)*190/w,(pos.y-top)*200/h);
+     g.fillStyle='#281922';
+     g.save();g.translate(-73,343);g.rotate(-.43*arm);
+     g.fill(sleeve);g.translate(0,267);g.rotate(-.46);g.fillRect(-36,0,79,328);g.restore();
+     g.fill(coat);
+     g.save();g.translate(-80,235);g.rotate(.15*Math.cos(stride-.35));g.translate(80,-235);g.fill(wrap);g.restore();
+     g.save();g.translate(12,219);g.rotate(.035*Math.cos(2*stride)-.064);g.translate(0,-219);
+     g.fill(head);g.fill(cap);g.restore();
+     g.save();g.translate(-14,332);g.rotate(.095*arm);
+     g.fill(sleeve);g.translate(2,286);g.rotate(-1.93+.064*arm);
+     g.fillRect(-51,-19,101,249);g.beginPath();g.ellipse(0,241,35,60,-.15,0,Math.PI*2);g.fill();
+     g.translate(-34,223);g.rotate(2.27);g.fillRect(-13,-152,116,209);g.restore();
+     out.clearRect(0,0,layer.width,layer.height);
+     for(const [dx,dy,a] of taps){
+       out.globalAlpha=a;
+       out.drawImage(ink,dx*layer.width/190,dy*layer.height/200,layer.width,layer.height);
+     }
+   };
+ }
+ function tick(now){
+   frame=0;
+   if(!allowed()||s.page!==state.at||!brush){stop();return}
+   if(!origin)origin=now;
+   const u=Math.min(1,Math.max(0,(now-origin)/duration));
+   state.progress=u;
+   if(u===1){state.phase='done';state.ends++;clear();return}
+   try{brush(u)}catch{stop();return}
+   layer.hidden=false;
+   state.frames++;
+   frame=requestAnimationFrame(tick);
+ }
+ function plan(){
+   if(!allowed()){
+     stop(s.page!==state.at||flat||quiet||failed||!loaded);return;
+   }
+   const a=view.obs();
+   if(a.running||a.aim!==camera()||!a.models.foyer){if(s.page!==state.at)stop(true);return}
+   const key=s.page+'-'+a.width+'-'+a.height+'-'+a.focal;
+   if(key===stamp)return;
+   if(state.at===s.page&&state.phase!=='idle'){
+     // During rotation keep the same walk, or leave a finished walk at rest.
+     stamp=key;
+     if(state.phase==='playing'){
+       try{brush=prepare()}catch{stop()}
+       if(!brush)stop();
+     }
+     return;
+   }
+   clear();stamp=key;state.at=s.page;state.phase='waiting';state.progress=state.frames=0;
+   timer=setTimeout(()=>{
+     timer=0;
+     if(!allowed()||s.page!==state.at||view.obs().running){stop();return}
+     try{brush=prepare()}catch{brush=null}
+     if(!brush){stop();return}
+     state.phase='playing';origin=0;state.starts++;frame=requestAnimationFrame(tick);
+   },s.page==='foyer'?700:890);
+ }
+ window.addEventListener('pagehide',()=>stop());
+ window.addEventListener('blur',()=>stop());
+ return {plan,report:()=>({...state})};
+})();
+
 // Project dust from the lit volume once per settled pose. The compositor
 // animates tiny points without redrawing the WebGL canvas while idle.
 let airFrame=0;
 function planAir(){
+ passage.plan();
  const air=$('#air');
  if(airFrame)cancelAnimationFrame(airFrame);
  airFrame=0;
@@ -751,7 +1005,7 @@ function detailClick(hit){
 function show3d(force=false){
  if(s.page!=='menu')lastCam=camera();
  if(view&&loaded&&!flat&&!failed){
-   try{view.move(lastCam,quiet,force,s.page,deskData(),climate())}
+   try{view.move(lastCam,quiet,force,s.page,deskData(),climate(),artwork())}
    catch(e){failure(e.message)}
  }
 }
@@ -776,6 +1030,7 @@ function paint(restore=false,stay=''){
  hover(null);
  body.dataset.place=placeOf(s);
  body.dataset.page=s.page;body.dataset.cam=camera();
+
  main.hidden=!home;route.hidden=home;
  const oldTop=stay?scroller().scrollTop:0;
  route.innerHTML=home?'':s.page==='menu'?menu():s.page==='explore'||s.page==='foyer'?explore(s.page==='foyer'):
@@ -820,7 +1075,7 @@ function failure(why){
 function reveal(){
  if(!view||flat||failed)return;
  try{
-   view.move(lastCam,quiet,true,s.page,deskData(),climate());
+   view.move(lastCam,quiet,true,s.page,deskData(),climate(),artwork());
    if(intro.phase==='pending'&&s.page==='home'&&!quiet&&!document.hidden)beginIntro(false);
    else view.enable(true);
    if(!view.obs().valid)throw Error('Кадр не готов');
@@ -843,9 +1098,9 @@ async function init(){
    const keepFrame=navigator.vendor==='Apple Computer, Inc.';
    const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'high-performance',preserveDrawingBuffer:keepFrame});
    if(!gl)throw Error('WebGL 2 недоступен');
-   const {makeView}=await import('./scene.js?v=10');
+   const {makeView}=await import('./scene.js?v=16');
    if(flat)return;
-   view=await makeView(canvas,gl,{detailClick,onIntro,hover,settled:settle,change:(key,el)=>go(key,el),failed:failure,ready:()=>{failed='';reveal();modes()}});
+   view=await makeView(canvas,gl,{onPose:roomAudio.track,detailClick,onIntro,hover,settled:settle,change:(key,el)=>go(key,el),failed:failure,ready:()=>{failed='';reveal();modes()}});
    timings.instances++;
    if(flat)view.enable(false);else reveal();
  }catch(e){failure(e.message)}
@@ -896,7 +1151,8 @@ document.addEventListener('click',ev=>{
      if(flat){view?.enable(false);loaded=false}
      else if(view)reveal();else init();
      modes();break;
-   case 'reset':s.day=s.genre=s.age=s.month='';s.calendar=false;save();paint(false,'day');scroller().scrollTop=0;break;
+   case 'filters':s.filterOpen=!s.filterOpen;save();paint(false,el.id);break;
+   case 'reset':s.filterOpen=false;s.day=s.genre=s.age=s.month='';s.calendar=false;save();paint(false,'day');scroller().scrollTop=0;break;
    case 'month':s.month=el.dataset.id;save();paint(false,el.id);break;
    case 'calendar':s.calendar=!s.calendar;save();paint(false,el.id);break;
    case 'calday':s.day=el.dataset.id;s.calendar=false;save();paint(false,'calendar-toggle');scroller().scrollTop=0;break;

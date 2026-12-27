@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="sreda-release" content="1.0.0-rc.1">
+<meta name="sreda-release" content="1.0.0-stage.16">
 <meta name="theme-color" content="#181411">
 <meta name="robots" content="noindex,nofollow">
 <!-- HEAD -->
@@ -15,6 +15,7 @@
 </head>
 <body data-mode="loading" data-page="home">
 <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+ <symbol id="sliders" viewBox="0 0 24 24"><path d="M2 7h3m5 0h12M2 17h12m5 0h3"/><circle cx="7.5" cy="7" r="2.5"/><circle cx="16.5" cy="17" r="2.5"/></symbol>
  <symbol id="star" viewBox="0 0 32 32"><path fill="currentColor" stroke="none" d="M16 0l1.9 11.9L25 7l-4.9 7.1L32 16l-11.9 1.9L25 25l-7.1-4.9L16 32l-1.9-11.9L7 25l4.9-7.1L0 16l11.9-1.9L7 7l7.1 4.9Z"/></symbol>
  <symbol id="speaker" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></symbol>
  <symbol id="silent" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6"/></symbol>
@@ -34,6 +35,7 @@
  <picture id="cover"><source media="(max-width:760px)" srcset="assets/portrait.webp"><img src="assets/hall.webp" fetchpriority="high" alt="Красные кресла по сторонам прохода. Микрофон в тёплом луче на сцене"></picture>
  <img id="still" alt="" hidden>
  <canvas id="hall" tabindex="-1" aria-label="Интерактивный зал. Выбор доступен также в меню и в режиме осмотра"></canvas>
+ <canvas id="passage" aria-hidden="true" hidden></canvas>
  <div id="air" aria-hidden="true"></div>
  <div id="light"></div>
  <div id="objectHint" aria-hidden="true" hidden></div>

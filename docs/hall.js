@@ -27,14 +27,23 @@ async function loadModel(name,materials){
     return new T.BufferAttribute(new type(raw,offset+(view.byteOffset||0),a.count*size),size,!!a.normalized);
   };
   const b=doc.bufferViews[doc.images[0].bufferView];
-  const url=URL.createObjectURL(new Blob([new Uint8Array(raw,offset+b.byteOffset,b.byteLength)],{type:'image/jpeg'}));
+  const jpeg=new Uint8Array(raw,offset+b.byteOffset,b.byteLength);
+  const bundled=!!globalThis.sredaBundles;
+  let url;
+  if(bundled){
+    // Use the bytes already in the HTML. Offline WebKit can also block a
+    // FileReader on a new blob, even though no server would be involved.
+    let binary='';
+    for(let i=0;i<jpeg.length;i+=8192)binary+=String.fromCharCode(...jpeg.subarray(i,i+8192));
+    url='data:image/jpeg;base64,'+btoa(binary);
+  }else url=URL.createObjectURL(new Blob([jpeg],{type:'image/jpeg'}));
   let lightmap;
   try{lightmap=await new T.TextureLoader().loadAsync(url)}
-  finally{URL.revokeObjectURL(url)}
+  finally{if(!bundled)URL.revokeObjectURL(url)}
   lightmap.flipY=false;
   lightmap.anisotropy=2;
   const root=new T.Group(),parts={};root.name=name;
-  const shader=materials.finish(lightmap);
+  const shader=materials.finish(lightmap,doc.extras.room!=='hall');
   for(const [index,m] of doc.meshes.entries()){
     const data=m.primitives[0], a=data.attributes,g=new T.BufferGeometry();
     g.setIndex(attr(data.indices));
@@ -95,6 +104,129 @@ function lights(mat,foyer){
   const light=new T.Mesh(g,mat);light.name='highlights';light.renderOrder=32;
   return light;
 }
+
+// Two seated visitors share one draw call. Profiles are in metres relative
+// to the seat centre, positive Z toward the backrest. No texture files.
+function audience(materials,lite){
+  const pos=[],rgb=[],type=[],faces=[];
+  const sides=lite?12:20;
+  // [elevation, half width, depth radius, centre Z, centre X, slope]
+  function loft(rings,c,kind,person,flute=0){
+    const first=pos.length/3, segments=kind===6?10:sides;
+    for(const [j,[y,w,r,z=0,x=0,slope=0]] of rings.entries()){
+      for(let i=0;i<segments;i++){
+        const a=i/segments*2*Math.PI,co=Math.cos(a),si=Math.sin(a);
+        const fold=1+flute*Math.sin(5*a+11*y);
+        pos.push(x+w*co*fold,y+slope*co+flute*.009*si,z+r*si*fold);
+        rgb.push((c>>16)/255,(c>>8&255)/255,(c&255)/255);
+        type.push(kind,person);
+        if(j>0){
+          const l=first+(j-1)*segments+i,r=first+(j-1)*segments+(i+1)%segments;
+          faces.push(l,l+segments,r,r,l+segments,r+segments);
+        }
+      }
+    }
+  }
+  for(const person of [0,1]){
+    const coat=person?0x283129:0x55231d;
+    const hair=person?0x291e1a:0x45231a;
+    const scarf=person?0x2e241d:0x804322;
+    const skin=0x9d5530;
+    const ring=(rings,c,k,f=0)=>loft(rings,c,k,person,f);
+    // Jacket, sloped shoulder seam, collar and neck
+    ring([[.52,.194,.117],[.81,.223,.142],[.94,.229,.145],[.995,.213,.141],
+      [1.035,.176,.129],[1.055,.129,.114],[1.09,.076,.085],[1.09,0,0]],coat,0,.026);
+    for(const sign of [-1,1]){
+      ring([[.67,.054,.084,-.067,.212*sign],[.85,.068,.084,-.009,.193*sign],
+        [.942,.061,.084,.002,.181*sign],[.991,.048,.07,.00,.175*sign],
+        [1.023,.024,.044,.00,.161*sign],[1.031,0,0,.00,.157*sign]],coat,0,.024);
+    }
+    ring([[.99,.062,.059],[1.16,.06,.062,-.026],[1.21,.04,.055,-.02]],skin,1);
+    ring([[1.013,.142,.135,0,0,.012],[1.043,.133,.137,0,0,-.009],[1.064,.122,.127,0,0,.009],
+      [1.074,.12,.124,0,0,.009],[1.08,.112,.12,0,0,.002],[1.105,.114,.11,0,0,-.012],
+      [1.118,.104,.104,0,0,-.012],[1.111,.067,.067,0,0,-.012]],scarf,2,.02);
+    // Lower jaw, ears and a shaped hairline
+    ring([[1.09,.01,.023,-.106],[1.119,.061,.09,-.048],[1.17,.085,.119,-.031],
+      [1.235,.084,.108,-.028],[1.292,.063,.078,-.027],[1.313,0,0]],skin,3);
+    for(const sign of [-1,1]){
+      ring([[1.139,.004,.005,-.023,.081*sign],[1.161,.013,.017,-.022,.085*sign],
+        [1.185,.014,.019,-.02,.087*sign],[1.2,.006,.009,-.016,.087*sign]],skin,6);
+      if(!person)ring([[1.126,0,0,-.021,.088*sign],[1.133,.006,.006,-.021,.088*sign],
+        [1.14,0,0,-.021,.088*sign]],0xf8b866,6);
+    }
+    ring([[1.104,.044,.046,.026],[1.141,.076,.071,.02],[1.179,.092,.084,.016],
+      [1.211,.098,.114,-.013],[1.243,.102,.127,-.025],[1.274,.097,.118,-.023,-.002,.01],
+      [1.306,.074,.086,-.02,-.007,.006],[1.322,.044,.061,-.02,-.009,.003],
+      [1.331,.012,.017,-.021,-.011],[1.332,0,0,-.021,-.011]],hair,4,person?.043:.014);
+    if(!person){
+      ring([[1.229,.016,.024,.084],[1.247,.05,.058,.094],[1.28,.071,.064,.094],
+        [1.308,.061,.054,.094],[1.329,.039,.037,.089],[1.337,0,0,.087]],0x4c2518,5,.052);
+      ring([[1.25,.04,.042,.068],[1.257,.058,.053,.069],[1.263,.059,.054,.069],
+        [1.266,.045,.045,.064]],0xe4a246,5);
+    }
+  }
+  const geo=new T.BufferGeometry();
+  for(const [key,arr,n] of [['position',pos,3],['dye',rgb,3],['role',type,2]])
+    geo.setAttribute(key,new T.Float32BufferAttribute(arr,n));
+  geo.setIndex(faces);geo.computeVertexNormals();
+  const turn={value:0};
+  const mat=new T.ShaderMaterial({
+    uniforms:{turn,cue:materials.uniforms.cue},side:T.DoubleSide,
+    vertexShader:`
+      attribute vec3 dye;
+      attribute vec2 role;
+      uniform float turn;
+      varying vec3 N,P,col,loc;
+      varying float part;
+      mat2 spin(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
+      void main(){
+        vec3 p=position,n=normal;
+        float id=role.y;
+        float waist=smoothstep(.70,1.09,p.y),head=smoothstep(1.05,1.15,p.y);
+        float tilt=turn*(1.-id);
+        float roll=mix(-.045,.011,id)-.172*tilt;
+        float yaw=mix(.13,.293,id)-.77*tilt;
+        p.y-=1.09;
+        p.yz=spin((.036+tilt*.119)*head)*p.yz;
+        p.y+=1.09;
+        n.yz=spin((.036+tilt*.119)*head)*n.yz;
+        mat2 swivel=spin(-yaw*(.16+.84*head));
+        p.xz=swivel*p.xz;n.xz=swivel*n.xz;
+        p.y-=.78;
+        p.xy=spin(roll*waist)*p.xy;n.xy=spin(roll*waist)*n.xy;
+        p.y+=.78;
+        p.x+=.057*tilt*waist;
+        p.y*=mix(.973,1.022,id);
+        p.z+=.023*waist;
+        P=p+vec3(mix(1.015,1.744,id),.113,mix(4.56,4.523,id));
+        N=n;part=role.x;loc=position;col=dye;
+        gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);
+      }`,
+    fragmentShader:`
+      varying vec3 N,P,col,loc;
+      varying float part;
+      uniform float cue;
+      void main(){
+        vec3 n=normalize(N),v=normalize(cameraPosition-P);
+        float lit=max(0.,dot(n,normalize(vec3(-.72,.87,-.57))));
+        float rim=pow(clamp(1.-abs(dot(n,v)),0.,1.),2.);
+        float pile=fract(sin(dot(floor(loc.xy*530.),vec2(12.99,76.12)))*4142.);
+        float hair=step(3.5,part)*(1.-step(5.5,part));
+        float strands=.5+.5*cos(loc.x*800.+81.*loc.y+loc.z*69.);
+        float weave=mix(pile,.23*pile+.77*strands,hair);
+        vec3 glow=vec3(1.,.58,.26);
+        vec3 c=col*(.39+.73*lit+.074*weave);
+        c+=glow*(.59*rim+.18*lit*lit+.022*hair)*(.56+.44*lit)*(.78+.36*weave);
+        c*=mix(.35,1.,smoothstep(.88,1.08,loc.y))*(.45+.55*cue);
+        gl_FragColor=vec4(c,1.);
+      }`
+  });
+  const mesh=new T.Mesh(geo,mat);
+  mesh.name='audience';
+  mesh.frustumCulled=false;mesh.renderOrder=10;
+  return {mesh,turn};
+}
+
 export async function build(scene,materials,lite){
   const suffix=lite?'-lite.glb':'.glb';
   const state={hall:null,foyer:null,loading:false,error:null,requests:0,instances:0};
@@ -102,6 +234,8 @@ export async function build(scene,materials,lite){
   state.hall=hall.root.userData;
   state.instances=hall.parts.chair.count;
   hall.root.add(lights(materials.light,false));scene.add(hall.root);
+  const seats=audience(materials,lite);
+  hall.root.add(seats.mesh);
   const lobby=[];
   let pending,foyer;
   function open(){
@@ -119,5 +253,5 @@ export async function build(scene,materials,lite){
     hall.root.visible=!isF;
     if(foyer)foyer.visible=isF;
   }
-  return {state,open,select,lobby,parts:hall.parts,mic:hall.parts.talk,deck:hall.parts.afisha,projection:hall.parts.cinema};
+  return {state,open,select,lobby,seats,parts:hall.parts,mic:hall.parts.talk,deck:hall.parts.afisha,projection:hall.parts.cinema};
 }
