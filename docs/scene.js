@@ -1,6 +1,6 @@
 import * as T from './vendor/three.js';
-import {palette} from './materials.js?v=181';
-import {build} from './hall.js?v=181';
+import {palette,followShader} from './materials.js?v=182';
+import {build} from './hall.js?v=182';
 
 // Shift the optical axis into the portion of the image left free by the text.
 // In order: eye Y, Z, focal length in CSS px, principal point X/Y, film,
@@ -227,7 +227,7 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
   function probe(){
     return Object.fromEntries(Object.entries(targets).map(([k,v])=>[k,project(v)]));
   }
-  const obs=()=>({...stats,stage:performanceState,frames,aim,lighting,levels:power.toArray(),running:running||!!pending,models:assets.state,plate:aim==='K3'?bound:'',topic:materials.uniforms.topic.value,active,lost,valid,width,height,quality,refining:refineTimer!==null,actualRatio:renderer.getPixelRatio(),cue:materials.uniforms.cue.value,
+  const obs=()=>({...stats,stage:performanceState,lamp:lampInfo,frames,aim,lighting,levels:power.toArray(),running:running||!!pending,models:assets.state,plate:aim==='K3'?bound:'',topic:materials.uniforms.topic.value,active,lost,valid,width,height,quality,refining:refineTimer!==null,actualRatio:renderer.getPixelRatio(),cue:materials.uniforms.cue.value,
     cards:cards.filter(o=>o.visible).map(o=>({id:o.name,...project(o.position.toArray())})),
     shelves:aim==='F4'?[0,1,2,3,4].map(i=>project([-3.51,2.434-i*.403,11.115])):[],
     position:camera.position.toArray(), focal:current?.[2], projection:current?.[5],pose:current,goal:width?destination():null,pending,objects:probe(),
@@ -246,6 +246,32 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
   }
   let lastSurface='';
   let rig=null,performanceState=null,playhead=0;
+  let focus=null,lamp=null,lampInfo=null;
+  function lightBounds(){
+    if(!current||!active||lost||running||opening||!['home','stage'].includes(selectedRoute))return null;
+    const play=selectedRoute==='stage';
+    const [eye,z,f,cx,cy,,,,x]=current;
+    const k=f/(z-(play?.78:-.17));
+    const w=(play?6.86:8.02)*k,h=(play?3.30:3.72)*k;
+    return {left:cx-x*k-w/2,top:cy+(.0+eye-.74)*k-h,w,h};
+  }
+  function directLight(data,dragging,clockRunning=false){
+    focus=data;
+    if(!data)materials.uniforms.focusLamp.value.w=0;
+    if(!active||lost||running||opening||!['home','stage'].includes(selectedRoute))return;
+    if(selectedRoute==='stage'){
+      if(!clockRunning)perform(playhead,dragging);
+      return;
+    }
+    try{
+      if(dragging&&sync&&gl.clientWaitSync(sync,0,0)===gl.TIMEOUT_EXPIRED)return;
+      release();
+      const budgetNow=software?188000:Math.max(budget.flight,480000);
+      scale(dragging?Math.min(quality,Math.sqrt(budgetNow/(width*height))):quality);
+      draw(destination());
+      if(dragging){sync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush()}
+    }catch(e){fail(e)}
+  }
   const highlights=scene.getObjectByName('highlights');
   function perform(seconds,moving){
     if(selectedRoute!=='stage'||!active||lost)return;
@@ -280,8 +306,11 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
     assets.seats.turn.value=1-gaze*gaze*(3-2*gaze);
     cards.forEach((card,i)=>{card.visible=!!currentRows[i]&&yaw!==0&&aim==='F5'});
     const playing=selectedRoute==='stage';
-    if((playing||curtainIntro<1)&&!rig)rig=paperTheatre(scene,lite);
-    performanceState=rig?.(playing,playhead,curtainIntro)||null;
+    const useLamp=focus&&(playing||selectedRoute==='home')&&curtainIntro===1&&!running;
+    if(useLamp&&!lamp)lamp=followspot(scene,lite,materials,canvas);
+    lampInfo=lamp?.(useLamp?focus:null,playing,state,renderer.getPixelRatio())||null;
+    if((playing||curtainIntro<1)&&!rig)rig=paperTheatre(scene,lite,materials);
+    performanceState=rig?.(playing,playhead,curtainIntro,lampInfo)||null;
     mic.visible=!playing;
     if(highlights)highlights.visible=!playing;
     mic.position.x=film*3.98;mic.position.z=-film*1.24;
@@ -436,6 +465,7 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
     lighting=mood;
     const origin=power.clone(),target=new T.Vector3(...moods[mood]);
     const prev=selectedRoute,last=aim;
+    if(prev!==route){focus=null;lampInfo=null;materials.uniforms.focusLamp.value.w=0}
     if(prev==='stage'||route==='stage')instant=true;
     if(prev!=='stage'&&route==='stage')playhead=0;
     selectedRoute=route;reduce=quiet;
@@ -586,38 +616,42 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
   function enable(on,intro=false){
     power.fromArray(moods[lighting]);
     active=on&&!lost;
+    if(!active){focus=null;lampInfo=null}
     if(!active){ waitFor(null);stop();return false; }
     if(intro){measure();if(startIntro())return true;}
     resize();return false;
   }
   if(lost)throw Error('Контекст недоступен');
-  return {move,enable,resize,perform,obs,ray,project,startIntro,finishIntro,finishMove};
+  return {move,enable,resize,perform,directLight,lightBounds,obs,ray,project,startIntro,finishIntro,finishMove};
 }
 
 
 // Театр «Бумажное море». Единицы сцены — метры. Вся механика вычисляется
 // из положения ленты, поэтому перемотка не накапливает физическую ошибку.
-function paperTheatre(scene,lite){
+function paperTheatre(scene,lite,materials){
+ const {focusLamp,lampGel}=materials.uniforms;
+ let follow=null;
  const root=new T.Group();scene.add(root);
  const pi=Math.PI,sin=Math.sin,cos=Math.cos;
  const clock={value:0},travel={value:0},night={value:0},house={value:0};
  const ramp=(a,b,x)=>{const u=Math.max(0,Math.min(1,(x-a)/(b-a)));return u*u*(3-2*u)};
  const vertex=`varying vec2 v;
  void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`;
- const common=`varying vec2 v;
+ const common=followShader+`varying vec2 v;
  uniform float t,dusk,openFold,home;
  float grain(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z)-.5;}
  float pool(vec2 p,float s){
+    if(s<0.&&focusLamp.w>=1.)return 0.;
     vec2 k=vec2(s*(.55+1.79*cos(.76*t+.52*s)),1.9+.74*sin(1.34*t+s));
     vec2 d=(p-k)*vec2(.90,.77);
-    return exp(-1.5*dot(d,d))+.36*(1.-smoothstep(.85,1.02,length(d)));
+    return (1.-(s<0.?focusLamp.w:.22*focusLamp.w))*(exp(-1.5*dot(d,d))+.36*(1.-smoothstep(.85,1.02,length(d))));
  }`;
  function mesh(parent,g,m,x=0,y=0,z=0){
    const o=new T.Mesh(g,m);o.position.set(x,y,z);parent.add(o);return o;
  }
  function shader(frag,vert=vertex,extra={},add=false){
    return new T.ShaderMaterial({vertexShader:vert,fragmentShader:common+frag,side:T.DoubleSide,
-     uniforms:{t:clock,dusk:night,openFold:travel,home:house,...extra},transparent:add,depthWrite:!add,
+     uniforms:{focusLamp,lampGel,t:clock,dusk:night,openFold:travel,home:house,...extra},transparent:add,depthWrite:!add,
      blending:add?T.AdditiveBlending:T.NormalBlending});
  }
  // Two independent pleated cloth surfaces. The trucks move first, then
@@ -642,6 +676,7 @@ function paperTheatre(scene,lite){
    tint+=vec3(.064,.049,.036)*p+vec3(.015,.056,.11)*q;
    tint*=1.-.52*smoothstep(.83,1.,v.x);
    tint+=grain(v*vec2(512.,706.))*.024;
+   if(focusLamp.w>0.)tint=strike(tint,vec3(fold.yz,.77),1.03);
    gl_FragColor=vec4(tint*(1.-home*(.72*(1.-smoothstep(.0,.32,t))+.4*smoothstep(.7,1.,openFold))),1.);
  }`;
  const clothVertex=`uniform float t,openFold,home,hand;
@@ -668,7 +703,7 @@ function paperTheatre(scene,lite){
    set=new T.Group();root.add(set);
    // Cardstock flats are assembled once. Every moving unit is one batch
    // of triangles, including its coloured bevels and brass trimmings.
-   const ink=new T.ShaderMaterial({vertexColors:true,side:T.DoubleSide,uniforms:{dusk:night,t:clock},
+   const ink=new T.ShaderMaterial({vertexColors:true,side:T.DoubleSide,uniforms:{focusLamp,lampGel,dusk:night,t:clock},
     vertexShader:`varying vec3 pigment;varying vec3 point;
      void main(){pigment=color;vec4 p=modelMatrix*vec4(position,1.);point=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}`,
     fragmentShader:common.replace('varying vec2 v;','')+`
@@ -686,6 +721,7 @@ function paperTheatre(scene,lite){
        c*=mix(vec3(1.,.95,.89),vec3(.68,.81,1.),dusk*(1.-gold));
        c*=.93+.09*pool(point.xy,1.)+.12*pool(point.xy,-1.);
        c+=.038*grain(point.xy*350.);
+       if(focusLamp.w>0.)c=strike(c,point,.87);
        gl_FragColor=vec4(c,1.);
       }`});
    function batch(build){
@@ -737,6 +773,7 @@ function paperTheatre(scene,lite){
       c+=dusk*step(.22,k)*(1.-smoothstep(.003,.052,length(f)))*(.58+.27*sin(t*3.+k*82.));
       c*=1.-.38*smoothstep(2.,3.18,abs(p.x));
       c+=grain(p*330.)*.036;
+      if(focusLamp.w>0.)c=strike(c,vec3(p.x,p.y+.52,-1.62),.82);
       gl_FragColor=vec4(c,1.);
     }`),0,2.77,-1.62);
    const clouds=[1,-1,1,-1].map((s,i)=>batch(({disc,box})=>{
@@ -904,14 +941,17 @@ function paperTheatre(scene,lite){
      beams.forEach(({side:s,beam,metal,foot})=>{
        const x=s*2.14,y=4.362;
        const to=s*(.42+1.84*cos(t*.81+.56*s)),theta=Math.atan2(to-x,y-.54);
-       metal.position.set(x,y,1.031);metal.rotation.z=theta;
+       const operated=follow&&s===-1;
+       beam.visible=foot.visible=!operated;
+       metal.position.set(x,y,1.031);metal.rotation.z=operated?follow.angle:theta;
        beam.scale.y=Math.hypot(x-to,y-.54)-.18;
        beam.position.set((x+to)/2+.09*sin(theta),(y+.54)/2-.09*cos(theta),1.104);
        beam.rotation.z=theta;foot.position.set(to,.522,.84);
      });
    };
  }
- return function update(active,t,intro){
+ return function update(active,t,intro,light){
+    follow=light;
     root.visible=active||intro<1;
     if(!root.visible)return null;
     if(active&&!set)poseSet=scenery();
@@ -922,5 +962,122 @@ function paperTheatre(scene,lite){
     if(set)set.visible=active;
     if(active)poseSet(t);
     return {time:clock.value,curtain:travel.value,night:night.value,show:active};
+ };
+}
+
+// A single travelling followspot. The volume is a camera-facing slice of
+// the cone. The gel, lit surfaces and dust share the same world target.
+function followspot(scene,lite,materials,canvas){
+ const group=new T.Group();scene.add(group);group.visible=false;
+ const {focusLamp,lampGel}=materials.uniforms;
+ const uniforms={focusLamp,lampGel,phase:{value:0},scatter:{value:0},shape:{value:0},
+    ratio:{value:1},alpha:{value:0},dir:{value:new T.Vector2()},inShow:{value:0}};
+ const add={uniforms,transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.FrontSide};
+ const basic=`varying vec2 v;
+ void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`;
+ const params=`uniform vec3 lampGel;
+ uniform float alpha,phase,shape,scatter;
+ varying vec2 v;`;
+ function sheet(body,order){
+  const mat=new T.ShaderMaterial({...add,vertexShader:basic,fragmentShader:params+body});
+  const m=new T.Mesh(new T.PlaneGeometry(1,1),mat);m.renderOrder=order;
+  group.add(m);return m;
+ }
+ const shaft=sheet(`
+ void main(){
+   float w=mix(.445,.051,v.y);
+   float d=abs(v.x-.5)/w;
+   float strength=(1.-smoothstep(.72,1.04,d))*(.063+.163*v.y+.26*pow(v.y,5.));
+   strength*=smoothstep(.0,.32,v.y)*(.74+.22*exp(-d*d*3.));
+   float streak=.5+.5*sin((v.x-.5)/w*36.+sin((v.x-.5)/w*12.+phase*.24));
+   gl_FragColor=vec4(lampGel*strength*alpha*(.94+.10*streak),1.);
+ }`,35);
+ const glow=sheet(`
+ void main(){
+   vec2 p=v-.5;
+   float r=length(p);
+   float rays=exp(-r*10.)*(.46+.47*pow(abs(cos(atan(p.y,p.x+.00001)*4.)),12.));
+   float glow=exp(-r*11.)+.57*exp(-r*r*169.);
+   gl_FragColor=vec4((lampGel*.65+.35)*(glow+.72*rays)*alpha,1.);
+ }`,36);
+ const pool=sheet(`
+ void main(){
+   vec2 p=v-.5;
+   float k=.12*exp(-dot(p,p)*14.);
+   gl_FragColor=vec4(lampGel*alpha*k,1.);
+ }`,37);
+ const num=lite?100:180,points=[],layout=[];
+ let seed=182;
+ const rnd=()=>{seed=(1664525*seed+1013904223)>>>0;return seed/4294967296};
+ for(let i=0;i<num;i++){
+   // Four long and four short points follow the star on the hall's panels.
+   const n=i%16,a=n*Math.PI/8,b=a+Math.PI/8,t=Math.floor(i/16)/Math.ceil((num*.74-n)/16);
+   const length=i=>i%2?.105:i%4?.233:.354;
+   points.push((1-t)*Math.sin(a)*length(n)+t*Math.sin(b)*length(n+1),
+     (1-t)*Math.cos(a)*length(n)+t*Math.cos(b)*length(n+1),rnd());
+   layout.push(rnd(),rnd(),rnd(),i<num*.74?1:0);
+ }
+ const cloud=new T.BufferGeometry();
+ cloud.setAttribute('position',new T.Float32BufferAttribute(points,3));
+ cloud.setAttribute('seeds',new T.Float32BufferAttribute(layout,4));
+ const dust=new T.Points(cloud,new T.ShaderMaterial({...add,
+   vertexShader:`
+    uniform float phase,scatter,shape,ratio,alpha;
+    uniform vec2 dir;
+    attribute vec4 seeds;
+    varying float bright;
+    void main(){
+      float a=6.283185*seeds.x+phase*(.16+.42*seeds.y);
+      vec2 randomPoint=vec2(cos(a),sin(a))*(.15+.68*seeds.y);
+      vec2 p=mix(randomPoint,position.xy,seeds.w*shape);
+      p+=.021*vec2(sin(phase*1.04+4.*seeds.z),cos(phase*1.22+5.*seeds.y))*(1.-shape*seeds.w);
+      p+=scatter*(randomPoint*.92-dir*(.18+1.23*seeds.z));
+      bright=(.44+.56*seeds.z)*alpha*(.73+.27*cos(3.2*phase+position.z*9.));
+      bright*=.63+.58*seeds.w*shape;
+      vec4 mv=modelViewMatrix*vec4(p,.065*position.z,1.);
+      gl_Position=projectionMatrix*mv;
+      gl_PointSize=clamp(ratio*(2.15+3.45*seeds.z+1.15*shape),1.6,14.);
+    }`,
+   fragmentShader:`
+     uniform vec3 lampGel;
+     varying float bright;
+     void main(){
+       vec2 p=gl_PointCoord-.5;float q=dot(p,p);
+       float a=exp(-q*43.)+.37*exp(-q*13.);
+       gl_FragColor=vec4((lampGel*.71+.29)*a*bright,1.);
+     }`}));
+ dust.frustumCulled=false;dust.renderOrder=38;group.add(dust);
+ const gels=[[1,.704,.324],[.33,.79,1],[1,.34,.49]];
+ return function update(d,stage,state,pixelRatio){
+   if(!d){group.visible=false;focusLamp.value.w=0;return null}
+   const [eye,z,f,cx,cy,film,close,yaw,x]=state;
+   const height=stage?3.30:3.72,span=stage?6.86:8.02;
+   const tx=(d.u-.5)*span,ty=.74+(1-d.v)*height;
+   const targetZ=stage?.78:-.17,frontZ=stage?1.12:.9;
+   // Project the head and the pool onto the same transparent slice.
+   const persp=(z-frontZ)/(z-targetZ);
+   const bx=x+(tx-x)*persp,by=eye+(ty-eye)*persp;
+   const origin=stage?[-2.14,4.362,1.031]:[3.32,4.92,.98];
+   const startScale=(z-frontZ)/(z-origin[2]);
+   const ax=x+(origin[0]-x)*startScale,ay=eye+(origin[1]-eye)*startScale;
+   const angle=Math.atan2(bx-ax,ay-by),spanY=Math.hypot(ax-bx,ay-by);
+   lampGel.value.fromArray(gels[d.gel]);
+   const pixels=f*pixelRatio/(z-targetZ);
+   focusLamp.value.set(cx*pixelRatio+(tx-x)*pixels,canvas.height-cy*pixelRatio+(ty-eye)*pixels,1/pixels,d.alpha);
+   group.visible=true;
+   uniforms.alpha.value=d.alpha;uniforms.phase.value=d.phase;
+   uniforms.ratio.value=pixelRatio*Math.min(1.3,Math.max(.70,f/(z-targetZ)/100));
+   uniforms.scatter.value=d.spray;uniforms.shape.value=d.star;
+   uniforms.dir.value.set(d.dx,d.dy);
+   const neck=stage?.17:.015;
+   shaft.rotation.z=angle;
+   shaft.position.set((ax+bx+neck*Math.sin(angle))*.5,(ay+by-neck*Math.cos(angle))*.5,frontZ);
+   shaft.scale.set(1.74*persp,Math.max(.012,spanY-neck),1);
+   shaft.visible=spanY>.24;
+   glow.position.set(ax+neck*Math.sin(angle),ay-neck*Math.cos(angle),frontZ+.016);
+   glow.scale.setScalar(stage?.93:1.13);
+   pool.position.set(bx,by,frontZ+.02);pool.scale.setScalar(2.74*persp);
+   dust.position.set(bx,by,frontZ+.045);dust.scale.setScalar(persp);
+   return {angle,point:[tx,ty,targetZ],gel:d.gel,star:d.star,spray:d.spray,alpha:d.alpha,particles:num};
  };
 }

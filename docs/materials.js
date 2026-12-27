@@ -1,5 +1,23 @@
 // Цвета в этом эскизе заданы в экранном sRGB (0–255). Пятна света в мировых координатах.
 import * as T from './vendor/three.js';
+export const followShader=`
+// The scene camera projects the spot once for each frame. Its screen
+// centre is shared by the drapes, backdrop and the moving cutouts.
+uniform vec4 focusLamp; // framebuffer centre, inverse radius, intensity
+uniform vec3 lampGel;
+vec3 strike(vec3 rgb,vec3 world,float response){
+ if(world.z>1.55||world.y<.46)return rgb;
+ vec2 delta=(gl_FragCoord.xy-focusLamp.xy)*vec2(1.,.945)*focusLamp.z;
+ float d2=dot(delta,delta);
+ vec3 base=rgb*(1.-.18*focusLamp.w);
+ if(d2>6.25)return base;
+ float rim=1.-smoothstep(.59,.78,sqrt(d2));
+ float field=(.64*rim+.52*exp(-2.18*d2)+.16*exp(-d2*.87))*focusLamp.w;
+ // Reflectance preserves grain and pleats inside the pool.
+ vec3 lit=lampGel*(.145+.46*sqrt(max(rgb,vec3(0.))))*response;
+ return base+lit*field*(1.-.31*rgb);
+}
+`;
 export function palette(){
   let seed=1057;
   const bytes=new Uint8Array(256*256);
@@ -8,7 +26,7 @@ export function palette(){
   map.wrapS=map.wrapT=T.RepeatWrapping;
   map.minFilter=map.magFilter=T.LinearFilter;
   map.needsUpdate=true;
-  const uniforms={screenKind:{value:0},tint:{value:new T.Vector3(108,159,218)},topic:{value:0},travel:{value:0},mood:{value:new T.Vector3()},cue:{value:1},grain:{value:map},show:{value:0},forest:{value:map},closeUp:{value:0}};
+  const uniforms={focusLamp:{value:new T.Vector4(0,0,0,0)},lampGel:{value:new T.Vector3(1,.70,.32)},screenKind:{value:0},tint:{value:new T.Vector3(108,159,218)},topic:{value:0},travel:{value:0},mood:{value:new T.Vector3()},cue:{value:1},grain:{value:map},show:{value:0},forest:{value:map},closeUp:{value:0}};
   const vertexShader=`
   attribute vec4 surface;
   varying vec3 pos,n;
@@ -20,7 +38,7 @@ export function palette(){
     n=mat3(modelMatrix)*normal;
     gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);
   }`;
-  const functions=`
+  const functions=followShader+`
     uniform sampler2D grain,forest;
     uniform float show,closeUp,cue,travel,screenKind,topic;
     uniform vec3 tint;
@@ -315,6 +333,7 @@ export function palette(){
         C*=.96+.12*banding;
         C+=vec3(21.,10.,4.)*bell(x*1.1)*bell((z-11.45)*.7);
       }
+      if(focusLamp.w>0.)C=255.*strike(C/255.,P,abs(T-6.)<.48?1.31:.93);
       C+=rnd*3.25;
       gl_FragColor=vec4(clamp(C/255.,0.,1.),1.);
     }`;
@@ -365,6 +384,7 @@ export function palette(){
         float hand=bell(length(vec2((v.x-v.y-.37)*10.,(v.y+.34)*5.)));
         c*=(head*.57+nose*.52+body*.13+arm*.42+hand*.51)*(1.-show);
       }
+      if(style.a<.5)c*=1.-.94*focusLamp.w;
       gl_FragColor=vec4(c/255.,1.);
     }`,side:T.DoubleSide,transparent:true,blending:T.AdditiveBlending,depthWrite:false,forceSinglePass:true});
    return {finish,light,uniforms};

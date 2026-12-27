@@ -1243,3 +1243,79 @@ body[data-page=stage] #route{height:100%;min-height:0}
 @media(min-width:761px) and (max-width:1280px){
  [data-mode=flat] #main #browse{display:flex;flex-direction:column;align-items:flex-start}
 }
+
+/* Ручной софит. Кнопки остаются поверх области жеста. */
+#beamPad{position:absolute;cursor:crosshair;touch-action:none;user-select:none;-webkit-user-select:none}
+#beamPad:active{cursor:none}
+body[data-desk=on] .playWindow.movable{pointer-events:none}
+body[data-desk=on] :is(.tug-note,#air){display:none}
+.beamTools,.lampRow,.beamTools .gels,.beamKey{display:flex;align-items:center}
+.beamTools{border:1px solid #ffebc77a;border-radius:28px;background:#1a110de0;color:#ffe1aa;pointer-events:auto;font-size:15px;line-height:1;height:46px}
+.beamTools .beamKey{min-height:44px;padding:0 16px;gap:8px;white-space:nowrap;border-radius:26px}
+.beamTools .beamKey svg{width:20px;height:20px}
+.beamTools .beamKey:hover{background:#ffdfaa20;color:#fff4d9}
+.beamTools .gel{position:relative;width:44px;min-height:44px;flex-shrink:0;border-radius:50%}
+.beamTools .gels{padding:0 5px 0 3px}
+.beamTools .gel i{background:var(--swatch);width:19px;height:19px;border-radius:50%;box-shadow:0 0 13px color-mix(in srgb,var(--swatch) 40%,transparent)}
+.gel[data-gel="0"]{--swatch:#ffc067}.gel[data-gel="1"]{--swatch:#73d8ff}.gel[data-gel="2"]{--swatch:#ff8190}
+.beamTools .gel[aria-pressed=true]:after{content:'';position:absolute;inset:7px;border-radius:50%;border:1.5px solid var(--swatch)}
+.beamTools .gel:hover i{transform:scale(1.13)}
+.beamTools .beamKey[aria-pressed=true]{color:#fff3dd;border-right:1px solid #ffebc745;border-radius:25px 0 0 25px}
+.lampRow{gap:20px}
+.lampRow .showLabel{white-space:nowrap}
+#home-desk{position:absolute;right:0;top:calc(clamp(84px,11.12vh,114px) + 18px);z-index:2}
+body:not([data-mode=live]) .beamTools,#main:has(#skip:not([hidden])) #home-desk,[data-desk=on] .lampRow .showLabel{display:none}
+@media(max-width:900px){
+ .lampRow .showLabel{display:none}
+}
+@media(max-width:760px){
+ #home-desk{top:82px}
+ .beamTools{font-size:14px}
+ .beamTools .beamKey{padding:0 12px;gap:6px}
+}
+@media(max-width:550px) and (orientation:portrait){
+ #show-desk{order:2}
+ .lampRow{gap:16px;justify-content:center}
+ .lampRow .showLabel{display:flex}
+ .showLine{gap:4px}
+ #home-desk{top:78px}
+ #home-desk .beamKey[aria-pressed=false]{padding-inline:10px}
+}
+@media(max-height:680px) and (orientation:portrait){
+ #home-desk{top:64px}
+ #home-desk .beamKey[aria-pressed=false] span{display:none}
+ #home-desk .beamKey[aria-pressed=false]{width:44px}
+}
+@media(max-height:540px) and (orientation:landscape){
+ .showLine{gap:26px}
+ #home-desk{top:59px}
+ .beamTools .beamKey{padding:0 12px;font-size:14px;gap:5px}
+}
+@media(max-width:565px) and (orientation:landscape){
+ .playCues,.showLine{gap:10px}
+ .beamTools .beamKey[aria-pressed=true] span{display:none}
+ .beamTools .gels{padding:0}
+}
+@media(max-width:426px) and (orientation:landscape){
+ [data-desk=on] .playCues{display:none}
+}
+
+#beamPad span{pointer-events:none;position:absolute;bottom:2%;left:50%;transform:translateX(-50%);white-space:nowrap;border:1px solid #ffebc74f;background:#1a110dd9;color:#fff4d9;border-radius:22px;font:500 14px/1.3 var(--sans,Arial),sans-serif;padding:7px 15px}
+/* На телефоне при ручном управлении фильтры и меню делят верхнюю строку.
+   Даже при высоте окна 568 px над сценой не остаётся панели. */
+@media(max-width:760px) and (orientation:portrait),(max-width:950px) and (max-height:540px) and (orientation:landscape){
+ [data-desk=on][data-page=home] #head :is(nav,#brand,#top-tickets){display:none}
+ [data-desk=on] #home-desk{top:13px}
+}
+@media(max-width:760px) and (orientation:portrait) and (max-height:740px){
+ [data-desk=on] #home-desk{top:7px}
+ [data-page=home] #beamPad span{bottom:-10%;font-size:13px;padding:4px 12px}
+}
+@media(max-width:950px) and (max-height:540px) and (orientation:landscape){
+ [data-desk=on] #home-desk{top:4px}
+ [data-page=home] #beamPad span{display:none}
+}
+@media(max-width:360px) and (orientation:portrait){
+ [data-desk=on] #head #top-menu{font-size:0;width:44px;gap:0}
+ [data-desk=on] #head #top-menu svg{height:21px}
+}

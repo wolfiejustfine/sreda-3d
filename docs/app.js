@@ -472,6 +472,156 @@ const tour=(()=>{
  return {html,enter,exit,pause,act,part,report,locate};
 })();
 
+// Home hover is a short preview. Explicit control captures only the visible
+// stage. Outside the stage, navigation and native scrolling remain intact.
+const lightDesk=(()=>{
+ const iconLamp='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4.5h11l1 8h-13zM10 2h4M7 16l-3 5m8-5v6m5-6 3 5"/></svg>';
+ const gels=['Янтарный','Лунный','Розовый'];
+ const tools=prefix=>'<div class="beamTools" id="'+prefix+'-desk" role="group" aria-label="Управление софитом">'+
+   btn(prefix+'-beam','light-hand',iconLamp+'<span>Свет</span>','beamKey','aria-label="Управлять светом" aria-pressed="false" aria-expanded="false" aria-controls="'+prefix+'-colours" title="Управлять светом"')+
+   '<div class="gels" id="'+prefix+'-colours" hidden>'+gels.map((label,i)=>
+   btn(prefix+'-gel-'+i,'light-colour','<i></i>','gel','data-gel="'+i+'" aria-pressed="false" title="'+label+'" aria-label="'+label+' свет"')).join('')+'</div></div>';
+ main.insertAdjacentHTML('beforeend',tools('home'));
+ main.insertAdjacentHTML('beforebegin','<div id="beamPad" hidden><span aria-hidden="true">Ведите по сцене</span></div><div id="lamp-readout" role="status" class="sr"></div>');
+ const pad=$('#beamPad');
+ const clamp=n=>Math.min(1,Math.max(0,n));
+ let manual=false,gel=0,u=.5,v=.52,id=null,raf=0,live=false;
+ let last=0,gather=0,flare=0,phase=0,star=0,spray=0,dx=0,dy=0,alpha=0;
+ const stage=()=>s.page==='stage';
+ const owner=()=>$(stage()?'#show-desk':'#home-desk');
+ const ready=()=>view&&loaded&&body.dataset.mode==='live'&&(stage()||s.page==='home'&&skip.hidden)&&!document.hidden;
+ const info=()=>({manual,live,gel,u,v,star,spray,alpha,tracking:id!==null,animating:!!raf});
+ function panel(){
+   const bar=owner();
+   if(!bar)return;
+   body.dataset.desk=manual?'on':'off';
+   pad.hidden=!manual;
+   bar.querySelector('.gels').hidden=!manual;
+   const key=bar.querySelector('.beamKey');
+   key.setAttribute('aria-pressed',String(manual));key.setAttribute('aria-expanded',String(manual));
+   const label=manual?'Вернуть автоматический свет':'Управлять светом';
+   key.setAttribute('aria-label',label);key.title=label;
+   key.innerHTML=manual?icon('cross')+'<span>Авто</span>':iconLamp+'<span>Свет</span>';
+   bar.querySelectorAll('.gel').forEach((el,i)=>el.setAttribute('aria-pressed',String(i===gel)));
+ }
+ function place(){
+   if(!manual)return;
+   const b=view?.lightBounds();
+   if(!b){pad.hidden=true;return}
+   pad.hidden=false;
+   Object.assign(pad.style,{left:b.left+'px',top:b.top+'px',width:b.w+'px',height:b.h+'px'});
+ }
+ function push(moving){
+   view?.directLight(live?{u,v,gel,alpha,phase,star,spray,dx,dy}:null,moving,stage()&&theatre.report().playing);
+ }
+ function end(draw=true){
+   const was=live||manual;
+   cancelAnimationFrame(raf);raf=0;id=null;manual=live=false;
+   star=spray=alpha=phase=dx=dy=flare=last=0;
+   pad.hidden=true;body.dataset.desk='off';
+   if(was){
+     panel();
+     if(draw)push(false);
+     $('#lamp-readout').textContent='';
+   }
+ }
+ function advance(now){
+   raf=0;
+   if(!live||!ready()){end(false);return}
+   const age=Math.max(0,now-last),burst=Math.max(0,now-flare);
+   const easing=n=>{const x=clamp(n);return x*x*(3-2*x)};
+   alpha=manual?1:1-easing((age-1120)/490);
+   if(alpha===0){end();return}
+   spray=flare?(1-easing(burst/555)):0;
+   star=quiet?0:easing((now-gather-80)/530)*(1-spray);
+   if(!quiet)phase=now/1000;
+   const moving=!quiet&&(!manual||age<640||spray>0);
+   push(moving);
+   if(moving&&live)raf=requestAnimationFrame(advance);
+ }
+ function schedule(){
+   if(!raf)raf=requestAnimationFrame(advance);
+ }
+ function aim(a,b,burst=true){
+   const now=performance.now(),h=clamp(a),k=clamp(b);
+   const vx=(h-u)*1.95,vy=v-k,distance=Math.hypot(vx,vy);
+   if(!live)gather=now;
+   if(live&&!quiet&&burst&&distance>.014&&distance/Math.max(12,now-last)>.0022){
+     gather=flare=now;dx=vx/distance;dy=vy/distance;
+   }
+   u=h;v=k;last=now;live=true;alpha=1;
+   schedule();
+ }
+ function track(e){
+   const bounds=view?.lightBounds();
+   if(!bounds)return;
+   const r=canvas.getBoundingClientRect();
+   const x=(e.clientX-r.left-bounds.left)/bounds.w;
+   const y=(e.clientY-r.top-bounds.top)/bounds.h;
+   if(!manual&&(x<0||x>1||y<0||y>1))return;
+   if(manual)pad.firstChild.hidden=true;
+   aim(x,y);
+ }
+ canvas.addEventListener('pointermove',e=>{
+   if(!manual&&!quiet&&s.page==='home'&&ready()&&e.pointerType==='mouse'&&!e.buttons)track(e);
+ });
+ pad.addEventListener('pointerdown',e=>{
+   if(!manual||!e.isPrimary||e.button!==0||id!==null)return;
+   id=e.pointerId;pad.setPointerCapture(id);track(e);
+ });
+ pad.addEventListener('pointermove',e=>{
+   if(manual&&(id===e.pointerId||e.pointerType==='mouse'&&id===null))track(e);
+ });
+ pad.addEventListener('pointerup',e=>{if(id===e.pointerId){track(e);id=null}});
+ for(const name of ['pointercancel','lostpointercapture'])pad.addEventListener(name,e=>{if(id===e.pointerId)id=null});
+ function announce(){
+   $('#lamp-readout').textContent=gels[gel]+' свет. По горизонтали '+Math.round(u*100)+'%, по вертикали '+Math.round(v*100)+'% от верха.';
+ }
+ function act(action,el){
+   if(action!=='light-hand'&&action!=='light-colour')return false;
+   if(!ready())return true;
+   if(action==='light-hand'&&manual){end();return true}
+   if(action==='light-hand'){
+     if(!view.lightBounds())view.finishMove();
+     if(!view.lightBounds())return true;
+     hover(null);
+     manual=true;live=false;flare=0;gel=0;pad.firstChild.hidden=false;panel();place();
+     aim(stage()?.42:.34,stage()?.48:.62,false);
+     $('#lamp-readout').textContent='Ведите по сцене пальцем, мышью или стрелками. Escape вернёт автоматический свет.';
+   }else if(manual){
+     gel=Number(el.dataset.gel);panel();announce();schedule();
+   }
+   return true;
+ }
+ document.addEventListener('keydown',e=>{
+   if(!manual||e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey)return;
+   if(e.key==='Escape'){
+     e.preventDefault();end();owner()?.querySelector('.beamKey').focus({preventScroll:true});return;
+   }
+   if(e.target.matches('input,select,textarea')||e.target.closest('.playCues,.playTransport'))return;
+   const axis={ArrowRight:[1,0],ArrowLeft:[-1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+   if(!axis)return;
+   e.preventDefault();pad.firstChild.hidden=true;const step=e.shiftKey?.1:.035;
+   aim(u+axis[0]*step,v+axis[1]*step*1.6,false);
+   announce();
+ },true);
+ function freeze(){
+   id=null;
+   if(!manual){end();return}
+   cancelAnimationFrame(raf);raf=0;flare=spray=0;star=quiet?0:1;push(false);
+ }
+ window.addEventListener('blur',freeze);window.addEventListener('pagehide',freeze);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)freeze()});
+ window.addEventListener('resize',()=>{if(manual){id=null;requestAnimationFrame(()=>requestAnimationFrame(place))}});
+ function sync(){
+    if(!live)return;
+    if(!ready()){end(false);return}
+    if(quiet)freeze();
+    place();
+ }
+ return {info,tools,sync,act,end,place};
+})();
+
 // One finite performance. The same three stops also work as an illustrated
 // programme when WebGL is unavailable. No second canvas, audio or timer.
 const theatre=(()=>{
@@ -490,7 +640,7 @@ const theatre=(()=>{
      '<h2 id="play-name" tabindex="-1">Бумажное море</h2>'+btn('poster-stage','afisha','Афиша'+icon('arrow'))+'</div>'+
      '<div class="playWindow" role="img"><span class="tug-note" hidden>Потяните занавес в сторону</span><img id="play-print" hidden alt=""></div>'+
      '<div class="playDesk"><div class="playConsole">'+
-     '<div class="showLine"><div class="showLabel">'+star()+'<span>Живая сцена</span></div>'+
+     '<div class="showLine"><div class="lampRow">'+lightDesk.tools('show')+'<div class="showLabel">'+star()+'<span>Живая сцена</span></div></div>'+
      '<div role="group" class="playCues" aria-label="Выбор картины">'+
      cues.map((c,i)=>btn('cue-'+i,'cue',c[1],'','data-no="'+i+'"')).join('')+'</div></div>'+
      '<div class="playTransport">'+btn('curtain-go','perform','Начать')+
@@ -628,7 +778,7 @@ const theatre=(()=>{
 })();
 
 const timings={afisha:null,first3d:null,instances:0};
-const diagnostic=()=>({...timings,stage:theatre.report(),tour:tour.report(),release:$('meta[name="sreda-release"]').content,sound:roomAudio.report(),lighting:climate(),intro:{...intro},mode:body.dataset.mode,page:s.page,place:placeOf(s),date:s.sel,error:failed,quiet,passage:passage.report(),scene:view?.obs()});
+const diagnostic=()=>({...timings,light:lightDesk.info(),stage:theatre.report(),tour:tour.report(),release:$('meta[name="sreda-release"]').content,sound:roomAudio.report(),lighting:climate(),intro:{...intro},mode:body.dataset.mode,page:s.page,place:placeOf(s),date:s.sel,error:failed,quiet,passage:passage.report(),scene:view?.obs()});
 Object.defineProperty(window,'sredaStatus',{value:diagnostic});
 const keys=entries.map(([key])=>key);
 const linkTo=state=>state.page==='about'&&state.book!=='mission'?'#about/'+state.book:state.page==='card'?(state.directEvent?'#event/'+state.directEvent:'#session/'+state.sel):state.page==='times'?'#tickets':'#'+state.page;
@@ -750,7 +900,7 @@ function modes(){
   introControl();
   const mode=flat||failed?'flat':loaded?'live':'loading';
   body.dataset.mode=mode;body.dataset.motion=quiet?"still":"live";
-  roomAudio.sync();stillFrame();planAir();tour.locate();theatre.sync();
+  roomAudio.sync();stillFrame();planAir();tour.locate();theatre.sync();lightDesk.sync();
  if(mode!=='live')hover(null);
   if(mode!=='live'&&$('.shelfTags,.doorTag'))$('.shelfTags,.doorTag').hidden=true;
   $$('.switch').forEach(el=>{
@@ -1398,7 +1548,7 @@ function planAir(){
   }
  });
 }
-function settle(){planPins();planAir()}
+function settle(){planPins();planAir();lightDesk.place()}
 let lastCam=camera();
 function deskData(){
  if(!['family','card'].includes(s.page)||climate()!=='family'||!byId(s.sel))return [];
@@ -1436,7 +1586,7 @@ function pageTitle(home){
 function paint(restore=false,stay=''){
  closeReview();if(album.open)album.close();
  const home=s.page==='home';
- tour.exit();theatre.exit();
+ lightDesk.end(false);tour.exit();theatre.exit();
  hover(null);
  body.dataset.place=placeOf(s);
  body.dataset.page=s.page;body.dataset.cam=camera();
@@ -1509,7 +1659,7 @@ async function init(){
    const keepFrame=navigator.vendor==='Apple Computer, Inc.';
    const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'high-performance',preserveDrawingBuffer:keepFrame});
    if(!gl)throw Error('WebGL 2 недоступен');
-   const {makeView}=await import('./scene.js?v=181');
+   const {makeView}=await import('./scene.js?v=182');
    if(flat)return;
    view=await makeView(canvas,gl,{onPose:roomAudio.track,detailClick,onIntro,hover,settled:settle,change:(key,el)=>go(key,el),failed:failure,ready:()=>{failed='';reveal();modes()}});
    timings.instances++;
@@ -1520,7 +1670,7 @@ async function init(){
 function toggleMotion(value,manual=true){
  if(manual){manualQuiet=value;pref.set('still',value)}
  quiet=manualQuiet||motionPref.matches;
- if(quiet){endIntro('reduced');theatre.pause()}
+ if(quiet){endIntro('reduced');theatre.pause();lightDesk.end()}
  modes();show3d(quiet);planAir();
 }
 motionPref.addEventListener('change',ev=>toggleMotion(ev.matches,false));
@@ -1540,7 +1690,7 @@ document.addEventListener('click',ev=>{
  }
  if(!el)return;
  const act=el.dataset.do;
- if(theatre.act(act,el)||tour.act(act,el))return;
+ if(lightDesk.act(act,el)||theatre.act(act,el)||tour.act(act,el))return;
  switch(act){
    case 'permalink':location.hash=el.dataset.id;break;
    case 'book':readChapter(el.dataset.id,el);break;
@@ -1559,7 +1709,7 @@ document.addEventListener('click',ev=>{
    case 'sound':roomAudio.toggle();break;
    case 'motion':toggleMotion(!quiet);break;
    case 'flat':
-     endIntro('flat',false);flat=!flat;pref.set('flat',flat);
+     lightDesk.end(false);endIntro('flat',false);flat=!flat;pref.set('flat',flat);
      if(flat){view?.enable(false);loaded=false}
      else if(view)reveal();else init();
      modes();break;
