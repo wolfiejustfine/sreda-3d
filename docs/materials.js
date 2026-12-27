@@ -262,6 +262,13 @@ export function palette(){
         lit+=vec3(48.,22.,6.)*lamp+vec3(9.,6.,5.);
         C=mix(C,lit,mood.z);
       }
+      // Eight-point brass inlay on the turned face of the microphone badge.
+      if(closeUp>.01 && z>.079 && z<.096 && abs(x+.0196)<.017 && abs(y-2.066)<.017){
+        vec2 face=vec2((x+.01964)*1.025,y-2.066);
+        float fine=rosette(face/.0136);
+        float edge=ring(face,.0148,.0006);
+        C+=vec3(233.,191.,106.)*(fine+.76*edge)*closeUp;
+      }
       // Hand-inlaid details. World space keeps the brass fixed during a move.
       if(abs(T-8.)<.48&&z>-.5&&z<2.1&&y>.91&&y<2.41){
         vec2 q=vec2((z-.83)*.51,y-1.784);

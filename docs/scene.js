@@ -1,6 +1,6 @@
 import * as T from './vendor/three.js';
-import {palette} from './materials.js?v=16';
-import {build} from './hall.js?v=16';
+import {palette} from './materials.js?v=17';
+import {build} from './hall.js?v=17';
 
 // Shift the optical axis into the portion of the image left free by the text.
 // In order: eye Y, Z, focal length in CSS px, principal point X/Y, film,
@@ -13,6 +13,18 @@ const foyerViews={
 };
 const inFoyer=k=>k.startsWith('F');
 function pose(name,w,h,panel,route='home'){
+ if(route==='tour'){
+   const box=document.querySelector('.walkFrame').getBoundingClientRect();
+   const W=box.width,H=box.height,C=W/2,D=H/2;
+   if(name==='K2'){
+    const f=Math.min(H*1.13,W*1.24);
+    return [1.958,.746,f,C,D+.109*f/.746,0,1,0,0];
+   }
+   const [[x,y,z],[tx,,tz]]=foyerViews[name],dist=Math.hypot(tx-x,tz-z);
+   const target=name==='F7'?2.37:1.75;
+   const f=Math.min(H/(name==='F7'?3.26:2.33),W/(name==='F7'?2.63:2.47))*dist;
+   return [y,z,f,C,D+(target-y)*f/dist,0,0,Math.PI+Math.atan2(tx-x,tz-z),x];
+ }
  const phone=w<=760;
  if(name==='K1'&&w>=500&&h<=540)return [2.19,9.30,Math.min(w*.675,h*1.083),w*.56,h*.28,0,0,0,0];
  if(name==='K1')return [2.19,9.30,phone?Math.min(w*.956,h*.57):Math.min(w*.675,h*1.083),w/2,phone?Math.min(h*.262,(h-352)*.48):h*.258,0,0,0,0];

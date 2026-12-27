@@ -199,12 +199,12 @@ const roomAudio=(()=>{
   },delay);
  }
  function cue(){
-  if(s.page==='menu')return '';
+  if(s.page==='menu'||s.page==='tour')return '';
   return ({cinema:'projector',talk:'seat',family:'paper'})[climate()]||'hall';
  }
  function change(){
   const key=cue();
-  if(!key){stop();return}
+  if(!key){stop(true);previous='';return}
   if(previous!==key)play(key);
   prepareTicket();
   previous=key;
@@ -264,12 +264,220 @@ function beginIntro(repeat){
  skip.style.setProperty('--t','0');introControl();
  if(!(repeat?view.startIntro():view.enable(true,true)))endIntro('off',false);
 }
+// One 51 s recording. No audio context or request before the visitor enables the guide.
+const narrator=(()=>{
+ const Context=window.AudioContext||window.webkitAudioContext;
+ let engine,track,promise,source,enabled=false,detail='',count=0;
+ function status(){return {enabled,speaking:!!source,ready:!!track,starts:count,loading:enabled&&!track}}
+ function sync(){
+  const button=$('#guide-voice');
+  if(!button)return;
+  button.setAttribute('aria-checked',String(enabled));
+  button.title=enabled?'Выключить голос гида':'Включить голос гида';
+  $('#voice-note').textContent=detail;
+ }
+ function stop(){
+  if(!source)return;
+  source.onended=null;
+  try{source.stop()}catch{}
+  source.disconnect();source=null;
+ }
+ function leave(){stop();enabled=false;detail='';if(engine)engine.suspend().catch(()=>{})}
+ async function fetchTrack(){
+  const uri='assets/guide.wav';
+  let bytes;
+  if(uri.startsWith('data:')){
+   const raw=atob(uri.slice(uri.indexOf(',')+1));
+   bytes=Uint8Array.from(raw,c=>c.charCodeAt(0)).buffer;
+  }else{
+   const response=await fetch(uri,{credentials:'omit'});
+   if(!response.ok)throw Error('guide');
+   bytes=await response.arrayBuffer();
+  }
+  const audio=await engine.decodeAudioData(bytes);
+  if(audio.duration<50.9)throw Error('guide');
+  return audio;
+ }
+ function failed(){
+  if(!enabled)return;
+  leave();detail='Запись недоступна. Экскурсия продолжается с субтитрами.';sync();
+ }
+ function start(part,offset){
+  stop();
+  if(!enabled||!track||document.hidden)return;
+  try{
+   const node=source=engine.createBufferSource();
+   node.buffer=track;node.connect(engine.destination);
+   node.onended=()=>{node.disconnect();if(source===node)source=null};
+   node.start(0,s.stopIndex*17+offset/1000,Math.max(0,17-offset/1000));count++;
+  }catch{failed()}
+ }
+ function toggle(){
+  if(enabled){leave();sync();return false}
+  enabled=true;
+  try{
+   if(!engine)engine=new Context();
+   engine.resume().catch(failed);
+   if(!track){
+    detail='Загружаем голос гида…';
+    if(!promise)promise=fetchTrack().then(data=>{track=data;detail='';sync()}).catch(()=>{promise=null;failed()});
+   }
+   sync();return true;
+  }catch{failed();return false}
+ }
+ return {status,stop,start,sync,toggle,leave};
+})();
+// The three stops share one history entry. Changing stops never changes the chosen showing.
+const chapters17=[
+ {name:'Сцена',title:'У микрофона',material:'Металл',cam:'K2',text:'Взгляните на микрофон. В самом центре сияет маленькая звезда. Между блестящими полосками металла её легко пропустить. Запомните, как расходятся лучи. В мастерской мы встретим их снова.'},
+ {name:'Мастерская',title:'Складки бумаги',material:'Бумага',cam:'F5',text:'На столе, рядом с лампой, стоит большая бумажная звезда. Посмотрите на сгибы. Свет ложится на одну грань, а соседняя остаётся в тени. Так у плоского листа появляется объём.'},
+ {name:'Дверь',title:'Над дверью',material:'Дерево',cam:'F7',text:'А теперь посмотрите наверх. В узоре из дерева спряталась ещё одна звезда. А где вы видели первую? Вернитесь к микрофону или выберите сеанс в афише.'}
+];
+const tour=(()=>{
+ const span=17000, total=3*span;
+ let elapsed=0,playing=false,stamp=0,frame=0,shown=-1,revealed=false,waiting=false;
+ const active=()=>s.page==='tour';
+ const part=()=>chapters17[s.stopIndex];
+ const time=v=>'0:'+String(Math.floor(v/1000)).padStart(2,'0');
+ const report=()=>active()?{stop:s.stopIndex+1,elapsed,playing,waiting,revealed,voice:narrator.status()}:null;
+ function locate(){
+  const ring=$('#finder');
+  if(!active()||!ring||!revealed)return;
+  const {width:w,height:h}=$('.walkFrame').getBoundingClientRect();
+  const i=s.stopIndex;
+  let unit=[Math.min(h*1.13,w*1.24)/.746,Math.min(h/2.33,w/2.47),Math.min(h/3.26,w/2.63)][i];
+  let x=w/2+[-.022,-.033,-.014][i]*unit;
+  let y=h/2+[-.014,-.055,-.575][i]*unit;
+  let d=[.101,.80,.52][i]*unit;
+  if(body.dataset.mode==='flat'){
+    const k=Math.max(h,w*900/850);
+    x=w/2+[-.028,-.016,-.004][i]*k;
+    y=h/2+[-.032,-.048,-.213][i]*k;
+    d=[.146,.421,.176][i]*k;
+  }
+  Object.assign(ring.style,{width:Math.max(39,d)+'px',left:x+'px',top:y+'px'});
+ }
+ window.addEventListener('resize',locate);
+ function html(){
+  const q=byId(s.sel);
+  return '<section class="walk" aria-label="Экскурсия «Три звезды»">'+
+   '<div class="walkFrame"><div class="walkTop">'+btn('leave-walk','leave-walk',icon('cross')+'Выйти','','aria-label="Выйти из экскурсии"')+
+   '<span>Среда</span>'+btn('guide-voice','guide-voice',icon('silent','mutedIcon')+icon('speaker','playingIcon')+'<span>Голос гида</span>','listen','role="switch" aria-label="Голос гида" aria-checked="false"')+'</div>'+
+   '<div id="finder" hidden aria-hidden="true"></div>'+
+   btn('reveal-star','reveal-star',icon('star')+'<span>Показать звезду</span>','','aria-pressed="false"')+'</div>'+
+   '<div class="walkPaper scroll"><div class="walkName">'+star()+'Три звезды <span>Экскурсия</span></div>'+
+   '<div class="walkStory" aria-live="polite" aria-atomic="true"><div id="substance"></div><h2 tabindex="-1"></h2><p id="subtitle"></p></div>'+
+   '<div class="walkFoot"><div class="walkChapters" role="group" aria-label="Остановки">'+chapters17.map((o,i)=>btn('station-'+i,'station',o.name+'<i></i>','','data-id="'+i+'"')).join('')+'</div>'+
+   '<div class="transport">'+btn('walk-prev','walk-prev',icon('next','back'),'','aria-label="Предыдущая остановка"')+
+   btn('walk-pause','walk-pause','')+btn('walk-next','walk-next',icon('next'),'','aria-label="Следующая остановка"')+
+   '<span class="time"><b></b> / 0:51</span></div><div class="walkLinks">'+
+   (q?btn('walk-return','walk-return',icon('ticket')+'<span>К сеансу<br><b>'+day(q)+' · '+q.time_local+'</b></span>'):btn('walk-home','home',icon('arrow','back')+'В зал'))+
+   btn('walk-poster','walk-poster','Афиша'+icon('arrow'),'pill')+'</div>'+
+   '<div id="voice-note" role="status"></div></div></div></section>';
+ }
+ function display(){
+  const i=s.stopIndex;
+  $('#substance').textContent='0'+(i+1)+'   /   '+part().material;
+  $('.walkStory h2').textContent=part().title;
+  $('#subtitle').textContent=part().text;
+  $$('.walkChapters button').forEach((b,j)=>b.setAttribute('aria-current',j===i?'step':'false'));
+  $('#walk-prev').disabled=i===0;
+  $('#walk-next').disabled=i===2;
+  $('#reveal-star').setAttribute('aria-pressed',String(revealed));
+  $('#reveal-star span').textContent=revealed?'Скрыть подсказку':'Показать звезду';
+  $('#finder').hidden=!revealed;locate();
+  const end=elapsed>=total;
+  const title=end?'Сначала':playing?'Пауза':'Продолжить';
+  const sw=$('#walk-pause');
+  sw.innerHTML='<i class="'+(playing?'pauseMark':'playMark')+'"></i><span>'+title+'</span>';
+  sw.setAttribute('aria-label',title);
+  sw.title=title;
+  narrator.sync();progress();
+ }
+ function progress(){
+  for(let j=0;j<3;j++)$('#station-'+j+' i').style.transform='scaleX('+Math.min(1,Math.max(0,elapsed/span-j))+')';
+  const label=time(elapsed);
+  if($('.time b').textContent!==label)$('.time b').textContent=label;
+ }
+ function halt(){
+  playing=false;waiting=false;cancelAnimationFrame(frame);frame=0;stamp=0;narrator.stop();
+ }
+ function pause(){
+  if(!active()||!playing)return;
+  halt();view?.finishMove();display();savePosition();
+ }
+ function savePosition(){
+  s.at=Math.round(elapsed);
+  if(owns(history.state))save();
+ }
+ function select(i,run,from=0){
+  halt();s.stopIndex=i;elapsed=Math.min(total,i*span+from);revealed=false;shown=i;
+  if(run&&elapsed===total){s.stopIndex=shown=0;elapsed=0}
+  playing=run&&!document.hidden;
+  waiting=playing;
+  body.dataset.cam=camera();stillFrame();show3d();settle();display();pageTitle(false);
+  savePosition();
+  if(playing)frame=requestAnimationFrame(tick);
+ }
+ function tick(now){
+  if(!active()||!playing)return;
+  if(document.hidden){pause();return}
+  if(waiting){
+   if(narrator.status().loading||body.dataset.mode==='loading'||(body.dataset.mode==='live'&&view?.obs().running)){
+    frame=requestAnimationFrame(tick);return;
+   }
+   waiting=false;stamp=now;narrator.start(part(),elapsed%span);
+  }
+  elapsed=Math.min(total,elapsed+Math.max(0,now-stamp));stamp=now;
+  if(elapsed>=total){pause();return}
+  if(elapsed>=(shown+1)*span){select(shown+1,true);return}
+  const second=Math.floor(elapsed/1000);
+  if(second!==Math.floor((s.at||0)/1000))s.at=Math.floor(elapsed);
+  progress();frame=requestAnimationFrame(tick);
+ }
+ function enter(restore){
+  const at=Math.min(total,Math.max(0,s.at||0));
+  const index=Math.min(2,Math.floor(at/span));
+  select(index,!restore&&at<total,at-index*span);
+ }
+ function exit(){
+  halt();narrator.leave();shown=-1;revealed=false;
+ }
+ function act(action,el){
+  if(!active())return false;
+  switch(action){
+   case 'leave-walk':pause();back();break;
+   case 'walk-return':pause();if(s.previous==='card'&&s.depth&&s.originSid===s.sel)back();else go('card',el,s.sel);break;
+   case 'walk-poster':pause();go('afisha',el,null,{jump:s.sel});break;
+   case 'walk-prev':case 'walk-next':case 'station':{
+    const j=action==='station'?Number(el.dataset.id):s.stopIndex+(action==='walk-next'?1:-1);
+    if(j>=0&&j<3)select(j,playing||elapsed===total);
+    if(el.disabled)$('#walk-pause').focus({preventScroll:true});
+    break;
+   }
+   case 'walk-pause':
+    if(playing)pause();
+    else if(elapsed>=total)select(0,true);
+    else{playing=true;waiting=true;stamp=0;display();frame=requestAnimationFrame(tick)}
+    break;
+   case 'reveal-star':revealed=!revealed;display();break;
+   case 'guide-voice':if(narrator.toggle())select(s.stopIndex,playing);break;
+   default:return false;
+  }
+  return true;
+ }
+ window.addEventListener('blur',pause);
+ window.addEventListener('pagehide',pause);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
+ return {html,enter,exit,pause,act,part,report,locate};
+})();
+
 const timings={afisha:null,first3d:null,instances:0};
-const diagnostic=()=>({...timings,release:$('meta[name="sreda-release"]').content,sound:roomAudio.report(),lighting:climate(),intro:{...intro},mode:body.dataset.mode,page:s.page,place:placeOf(s),date:s.sel,error:failed,quiet,passage:passage.report(),scene:view?.obs()});
+const diagnostic=()=>({...timings,tour:tour.report(),release:$('meta[name="sreda-release"]').content,sound:roomAudio.report(),lighting:climate(),intro:{...intro},mode:body.dataset.mode,page:s.page,place:placeOf(s),date:s.sel,error:failed,quiet,passage:passage.report(),scene:view?.obs()});
 Object.defineProperty(window,'sredaStatus',{value:diagnostic});
 const keys=entries.map(([key])=>key);
 const linkTo=state=>state.page==='about'&&state.book!=='mission'?'#about/'+state.book:state.page==='card'?(state.directEvent?'#event/'+state.directEvent:'#session/'+state.sel):state.page==='times'?'#tickets':'#'+state.page;
-const base={page:'home',place:'',day:'',genre:'',sel:'',focus:'',scroll:0,outer:0,depth:0,previous:'',sreda:11,book:'mission',slide:0,familyAge:'',version,age:'',calendar:false,month:'',directEvent:'',filterOpen:false};
+const base={page:'home',stopIndex:0,at:0,place:'',day:'',genre:'',sel:'',focus:'',scroll:0,outer:0,depth:0,previous:'',sreda:11,book:'mission',slide:0,familyAge:'',version,age:'',calendar:false,month:'',directEvent:'',filterOpen:false};
 const placeOf=state=>state.place||({times:'tickets',lectures:'talk'}[state.page])||
   (keys.includes(state.page)?state.page:state.page==='card'?(event(byId(state.sel)).family?'family':event(byId(state.sel)).genre==='Лекция'?'talk':'cinema'):'');
 function fromURL(){
@@ -286,7 +494,7 @@ function fromURL(){
   if(byId(id))return {...base,page:'card',sel:id};
   if(/^(session|event)(\/|$)/.test(fragment))return {...base,page:'afisha',missing:true};
   const page=fragment==='tickets'?'times':
-    [...keys,'times','lectures','menu','explore','foyer'].includes(fragment)?fragment:'home';
+    [...keys,'tour','times','lectures','menu','explore','foyer'].includes(fragment)?fragment:'home';
   return {...base,page,sel:['talk','family'].includes(page)?lead(page):'',startHome:page==='home'};
 }
 const owns=entry=>entry?.sreda===11&&entry.version===version&&location.hash===linkTo(entry);
@@ -323,6 +531,7 @@ function go(page,el,sel,extras={}){
   endIntro('choice',false);
   remember(el===canvas?document.getElementById('point-'+page)||$('#look'):el);
   const old=s.page;
+  if(page==='tour')extras={...extras,at:0,stopIndex:0,originSid:s.sel};
   const homeFocus=old==='home'?s.focus:s.homeFocus;
   const stepping=el?.classList.contains('step');
   s={...s,page,missing:false,directEvent:'',place:'',focus:'',scroll:0,outer:0,previous:old,depth:s.depth+1,homeFocus,...extras};
@@ -386,7 +595,7 @@ function modes(){
   introControl();
   const mode=flat||failed?'flat':loaded?'live':'loading';
   body.dataset.mode=mode;body.dataset.motion=quiet?"still":"live";
-  roomAudio.sync();stillFrame();planAir();
+  roomAudio.sync();stillFrame();planAir();tour.locate();
  if(mode!=='live')hover(null);
   if(mode!=='live'&&$('.shelfTags,.doorTag'))$('.shelfTags,.doorTag').hidden=true;
   $$('.switch').forEach(el=>{
@@ -416,7 +625,7 @@ const routeLink=(id,key,text,css='',attr='')=>
  '<a id="'+id+'" href="#'+key+'" data-do="'+key+'" class="'+css+'" '+attr+'>'+text+'</a>';
 function menu(){
  return '<div class="curtain"></div>'+panel('<div class="panelNav">'+btn('m-home','home',icon('arrow','back')+'В зал')+close()+'</div>'+
-  headline('Меню')+'<nav class="sections" aria-label="Разделы">'+entries.map(([key,obj,title])=>
+  headline('Меню')+btn('menu-tour','tour',star()+'Три звезды · Экскурсия'+icon('arrow'),'goTour')+'<nav class="sections" aria-label="Разделы">'+entries.map(([key,obj,title])=>
     routeLink('menu-'+key,key,'<small>'+num(key)+'</small><span>'+title+'</span><em>'+obj+'</em>'+icon('next'))).join('')+
   '</nav><div class="sideModes"><div class="eyebrow">Звук и изображение</div>'+btn('m-sound','sound','<i></i>Звук зала','switch','role="switch" aria-checked="false"')+switches('m')+btn('replay','replay',icon('compass')+'Смотреть вступление','again')+'</div>'+meta(),'menu');
 }
@@ -517,6 +726,7 @@ function hover(key,pt){
  hint.style.top=(pt.y>190?pt.y-hint.offsetHeight-25:pt.y+25)+'px';
 }
 function camera(){
+ if(s.page==='tour')return tour.part().cam;
  if(s.page==='foyer')return 'F';
  return {afisha:'ST',cinema:'K3',talk:'K2',about:'F4',family:'F5',tickets:'F6',contact:'F7'}[placeOf(s)]||'K1';
 }
@@ -573,7 +783,7 @@ function card(){
    headline(safe(e.title),'class="'+(long?'long':'')+'"')+joinMeta(e)+(e.speaker?'<p class="speaker">'+safe(e.speaker)+' · '+sign(q)+'</p>':'')+
    '<p class="desc">'+safe(e.description)+'</p><div class="month"><b>'+period(dates)+'</b><span>Время Анапы</span></div>'+
    '<div class="dates">'+rows+'</div>'+ticket(q)+
-   '<details class="information"><summary>О событии и месте показа</summary><p class="mobile-description">'+safe(e.description)+'</p><p>'+safe(q.venue)+'</p>'+
+   btn('card-tour','tour',star()+'Экскурсия по залу'+icon('arrow'),'goTour')+'<details class="information"><summary>О событии и месте показа</summary><p class="mobile-description">'+safe(e.description)+'</p><p>'+safe(q.venue)+'</p>'+
    '<a class="permalink" data-do="permalink" data-id="event/'+e.id+'" href="'+permalink('event/'+e.id)+'">Все даты события '+icon('arrow')+'</a><a class="permalink" data-do="permalink" data-id="session/'+q.id+'" href="'+permalink('session/'+q.id)+'">Ссылка на сеанс '+icon('arrow')+'</a></details>'+foot(),'card');
 }
 function filters(){
@@ -794,7 +1004,7 @@ function artwork(){
  const q=byId(s.sel),e=q&&event(q);
  const a=e&&s.page==='card'&&Object.hasOwn(plates,e.id)?plates[e.id]:null;
  const [,key,src,tone]=a&&a[0]===e.title?a:house;
- const topic=e&&camera()==='K2'?({E05:1,E06:2,E08:3})[e.id]||0:0;
+ const topic=s.page!=='tour'&&e&&camera()==='K2'?({E05:1,E06:2,E08:3})[e.id]||0:0;
  return {key,src,tone,topic};
 }
 const stills={
@@ -824,7 +1034,7 @@ function stillFrame(){
  const key=body.dataset.mode==='flat'&&stills[frame]?frame:'';
  image.hidden=!key;
  if(!key)return;
- const aspect=innerWidth<=760?1:0;
+ const aspect=s.page==='tour'?0:innerWidth<=760?1:0;
  const plate=key==='K3'?artwork():null;
  const tag=key+aspect+(plate?.key||'');
  if(image.dataset.view===tag)return;
@@ -833,6 +1043,7 @@ function stillFrame(){
  image.src=plate&&plate.key!=='winter'?plate.src:stills[key][aspect];
 }
 function climate(){
+ if(s.page==='tour')return ['talk','family','neutral'][s.stopIndex];
  const place=placeOf(s);
  return ['cinema','talk','family'].includes(place)?place:'neutral';
 }
@@ -972,7 +1183,7 @@ function planAir(){
  if(airFrame)cancelAnimationFrame(airFrame);
  airFrame=0;
  const remove=()=>{air.replaceChildren();delete air.dataset.pose};
- if(quiet||document.hidden||body.dataset.mode!=='live'||!view||s.page==='menu'||intro.phase==='playing'){remove();return}
+ if(quiet||document.hidden||body.dataset.mode!=='live'||!view||s.page==='tour'||s.page==='menu'||intro.phase==='playing'){remove();return}
  airFrame=requestAnimationFrame(()=>{
   airFrame=0;
   if(quiet||document.hidden||body.dataset.mode!=='live'||!view||intro.phase==='playing'){remove();return}
@@ -1038,17 +1249,18 @@ function pageTitle(home){
 function paint(restore=false,stay=''){
  closeReview();if(album.open)album.close();
  const home=s.page==='home';
+ tour.exit();
  hover(null);
  body.dataset.place=placeOf(s);
  body.dataset.page=s.page;body.dataset.cam=camera();
 
  main.hidden=!home;route.hidden=home;
  const oldTop=stay?scroller().scrollTop:0;
- route.innerHTML=home?'':s.page==='menu'?menu():s.page==='explore'||s.page==='foyer'?explore(s.page==='foyer'):
+ route.innerHTML=home?'':s.page==='tour'?tour.html():s.page==='menu'?menu():s.page==='explore'||s.page==='foyer'?explore(s.page==='foyer'):
   listPages.includes(s.page)?list():s.page==='talk'?talk():s.page==='family'?family():s.page==='contact'?contact():s.page==='about'?about():card();
  if(!home)route.insertAdjacentHTML('beforeend',navigatorBar(placeOf(s)));
- pageTitle(home);
- modes();show3d();network();settle();roomAudio.change();
+ if(s.page==='tour'){roomAudio.change();modes();tour.enter(restore)}
+ else{pageTitle(home);modes();show3d();network();settle();roomAudio.change()}
  if(home&&replay){
    replay=false;
    if(view&&loaded&&!flat&&!failed&&!quiet)beginIntro(true);
@@ -1109,7 +1321,7 @@ async function init(){
    const keepFrame=navigator.vendor==='Apple Computer, Inc.';
    const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'high-performance',preserveDrawingBuffer:keepFrame});
    if(!gl)throw Error('WebGL 2 недоступен');
-   const {makeView}=await import('./scene.js?v=16');
+   const {makeView}=await import('./scene.js?v=17');
    if(flat)return;
    view=await makeView(canvas,gl,{onPose:roomAudio.track,detailClick,onIntro,hover,settled:settle,change:(key,el)=>go(key,el),failed:failure,ready:()=>{failed='';reveal();modes()}});
    timings.instances++;
@@ -1140,6 +1352,7 @@ document.addEventListener('click',ev=>{
  }
  if(!el)return;
  const act=el.dataset.do;
+ if(tour.act(act,el))return;
  switch(act){
    case 'permalink':location.hash=el.dataset.id;break;
    case 'book':readChapter(el.dataset.id,el);break;
@@ -1189,6 +1402,11 @@ document.addEventListener('keydown',e=>{
    return;
  }
  if(review.open||e.defaultPrevented||e.metaKey||e.altKey||e.ctrlKey)return;
+ if(s.page==='tour'&&['ArrowLeft','ArrowRight',' '].includes(e.key)){
+   if(e.key===' '&&e.target.closest?.('button'))return;
+   e.preventDefault();if(!e.repeat)$(e.key===' '?'#walk-pause':e.key==='ArrowRight'?'#walk-next':'#walk-prev').click();
+   return;
+ }
  if(e.key===' '&&e.target.closest?.('a[data-do]')){e.preventDefault();if(!e.repeat)e.target.closest('a[data-do]').click();return}
  if(!e.target.matches?.('input,select,textarea,[contenteditable]')&&['ArrowLeft','ArrowRight'].includes(e.key)){
    const step=document.getElementById(e.key==='ArrowRight'?'next-stop':'prev-stop');
@@ -1210,7 +1428,7 @@ function refresh(force=false){
   $('#announce').innerHTML=F.hero(program);
   if(['talk','family'].includes(s.page))s.sel=lead(s.page,s.sel,s.familyAge);
   if(s.directEvent)s.sel=primary(sessions.filter(q=>q.event_id===s.directEvent))||s.sel;
-  if(!initial){save();paint(true)}
+  if(!initial){save();if(s.page!=='tour')paint(true)}
 }
 refresh();
 setInterval(()=>{if(!document.hidden)refresh()},15000);
