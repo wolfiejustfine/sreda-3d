@@ -26,7 +26,7 @@ export function palette(){
   map.wrapS=map.wrapT=T.RepeatWrapping;
   map.minFilter=map.magFilter=T.LinearFilter;
   map.needsUpdate=true;
-  const uniforms={chairGlow:{value:-1},focusLamp:{value:new T.Vector4(0,0,0,0)},lampGel:{value:new T.Vector3(1,.70,.32)},screenKind:{value:0},tint:{value:new T.Vector3(108,159,218)},topic:{value:0},travel:{value:0},mood:{value:new T.Vector3()},cue:{value:1},grain:{value:map},show:{value:0},forest:{value:map},closeUp:{value:0}};
+  const uniforms={spill:{value:new T.Vector4()},reply:{value:new T.Vector3(1,.836,.54)},chairGlow:{value:-1},focusLamp:{value:new T.Vector4(0,0,0,0)},lampGel:{value:new T.Vector3(1,.70,.32)},screenKind:{value:0},tint:{value:new T.Vector3(108,159,218)},topic:{value:0},travel:{value:0},mood:{value:new T.Vector3()},cue:{value:1},grain:{value:map},show:{value:0},forest:{value:map},closeUp:{value:0}};
   const vertexShader=`
   attribute vec4 surface;
   varying vec3 pos,n;
@@ -41,7 +41,7 @@ export function palette(){
   const functions=followShader+`
     uniform sampler2D grain,forest;
     uniform float show,closeUp,cue,travel,screenKind,topic;
-    uniform vec3 tint;
+    uniform vec3 tint,reply;uniform vec4 spill;
     uniform vec3 mood; // screen spill, microphone key, work lamp
     varying vec3 pos,n;varying vec2 tex;varying vec4 style;
     float sq(float x){return x*x;}
@@ -57,7 +57,7 @@ export function palette(){
   const geometry=`
   attribute vec4 baked;
   attribute float kind;
-  varying float weave,heat;uniform float chairGlow;
+  varying float weave,heat,chairId;uniform float chairGlow;
     varying vec2 badge;
   varying vec3 pos,n;
   varying vec2 tex;
@@ -65,9 +65,9 @@ export function palette(){
   void main(){
     vec4 p=vec4(position,1.);
     vec3 local=normal;
-    heat=0.;weave=0.;badge=vec2(4.);
+    chairId=-2.;heat=0.;weave=0.;badge=vec2(4.);
     #ifdef USE_INSTANCING
-        p=instanceMatrix*p;heat=abs(float(gl_InstanceID)-chairGlow)<.25?1.:0.;
+        p=instanceMatrix*p;chairId=float(gl_InstanceID);heat=abs(float(gl_InstanceID)-chairGlow)<.25?1.:0.;
         badge=vec2(position.x,position.y-.777);
         weave=fract(sin(dot(instanceMatrix[3].xz,vec2(7.21,21.02)))*154.61)-.5;
         local=mat3(instanceMatrix)*local;
@@ -81,7 +81,7 @@ export function palette(){
   }`;
   const fragmentShader=functions+`
     uniform sampler2D atlas;
-    varying float weave,heat;uniform float chairGlow;
+    varying float weave,heat,chairId;uniform float chairGlow;
     varying vec2 badge;
     float band(float q,float width){return 1.-smoothstep(width*.33,width,abs(q));}
     float rosette(vec2 p){
@@ -108,7 +108,7 @@ export function palette(){
         vec3 C=style.rgb*textureLod(atlas,tex,0.).rgb;
       #else
         // WebKit can sample empty atlas neighbours at extreme magnification.
-        vec3 C=style.rgb*((closeUp>.99&&cameraPosition.z<.66)?textureLod(atlas,tex,0.).rgb:texture2D(atlas,tex).rgb);
+        vec3 C=style.rgb*((spill.x>.0||(closeUp>.99&&cameraPosition.z<.66))?textureLod(atlas,tex,0.).rgb:texture2D(atlas,tex).rgb);
       #endif
       if(abs(T-6.)<.48){
         float fold=cos(x*20.+.44*sin(x*44.)+sin(y*2.+x*9.)*.16+.79*sin(x*4.)*bell((y-.51)*5.));
@@ -344,6 +344,37 @@ export function palette(){
         float banding=gr(P.xz*154.);
         C*=.96+.12*banding;
         C+=vec3(21.,10.,4.)*bell(x*1.1)*bell((z-11.45)*.7);
+      }
+      // Show light follows the room geometry, with no screen-space filter.
+      if(spill.x>0.){
+        float dusk=spill.y;
+        vec3 glow=mix(vec3(1.,.462,.15),vec3(.135,.462,.925),dusk);
+        float fill=.27+.73*max(0.,dot(N,normalize(vec3(.48,2.1,-.38)-P)));
+        float aisle=bell((x-.4)*.35);
+        if(abs(T-4.)<.48||abs(T-15.)<.48){
+          // Top seam and nap of the seat backs. Keep the shadow below the piping.
+          float lip=bell((badge.y-.151)*24.);
+          float edge=clamp(.65*max(N.y,0.)+rim*.32+lip*.3,0.,1.);
+          float lit=fill*edge*(.75+.25*aisle);
+          float reach=1.-step(.25,abs(chairId-spill.w));
+          vec3 seats=C*mix(vec3(.81,.69,.66),vec3(.425,.49,.695),dusk);
+          seats+=glow*(lit*99.+edge*9.)+reply*(spill.z*reach*edge*140.*(.14+.86*lip));
+          C=mix(C,seats,spill.x);
+        }else if(z<2.10&&y<.69&&X<3.82){
+          float rimLight=bell((y-.516)*17.)*bell((z-.90)*1.13);
+          float s=bell((x-.44)*.67);
+          float shadow=1.-.56*smoothstep(1.86,2.67,X);
+          float reflection=bell((x+.05)*1.3)*bell((y-.50)*10.);
+          vec3 deck=C*mix(vec3(.91,.71,.50),vec3(.32,.43,.63),dusk);
+          deck+=glow*(11.+rimLight*(.23+.77*s)*73.)+reply*(spill.z*reflection*(spill.w<-.5?105.:14.));
+          C=mix(C,deck*shadow,spill.x);
+        }else if(z<8.85){
+          float wing=bell((X-3.51)*1.3)*bell((z-.72)*.71);
+          vec3 side=C*mix(vec3(.90,.77,.71),vec3(.545,.602,.736),dusk);
+          side+=glow*wing*fill*25.;
+          if(X>3.94&&y>2.42&&y<3.12)side*=vec3(1.64,1.33,1.02);
+          C=mix(C,side,spill.x);
+        }
       }
       if(heat>.5)C+=vec3(117.,68.,22.)*(.25+.49*pow(max(0.,1.-abs(dot(N,V))),1.6)+.46*max(0.,N.y));
       if(focusLamp.w>0.)C=255.*strike(C/255.,P,abs(T-6.)<.48?1.31:.93);

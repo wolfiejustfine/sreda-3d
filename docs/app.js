@@ -481,6 +481,8 @@ const tour=(()=>{
 
 // Home hover is a short preview. Explicit control captures only the visible
 // stage. Outside the stage, navigation and native scrolling remain intact.
+// A colour belongs to this visit. Only a deliberate selection carries to the seats.
+let chosenTint=-1;
 const lightDesk=(()=>{
  const iconLamp='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4.5h11l1 8h-13zM10 2h4M7 16l-3 5m8-5v6m5-6 3 5"/></svg>';
  const gels=['Янтарный','Лунный','Розовый'];
@@ -587,23 +589,23 @@ const lightDesk=(()=>{
  function act(action,el){
    if(action!=='light-hand'&&action!=='light-colour')return false;
    if(!ready())return true;
-   if(action==='light-hand'&&manual){end();return true}
+   if(action==='light-hand'&&manual){chosenTint=-1;end();return true}
    if(action==='light-hand'){
      if(!view.lightBounds())view.finishMove();
      if(!view.lightBounds())return true;
      hover(null);
-     manual=true;live=false;flare=0;gel=0;pad.firstChild.hidden=false;panel();place();
+     manual=true;live=false;flare=0;gel=0;chosenTint=gel;pad.firstChild.hidden=false;panel();place();
      aim(stage()?.42:.34,stage()?.48:.62,false);
      $('#lamp-readout').textContent='Ведите по сцене пальцем, мышью или стрелками. Escape вернёт автоматический свет.';
    }else if(manual){
-     gel=Number(el.dataset.gel);panel();announce();schedule();
+     gel=Number(el.dataset.gel);chosenTint=gel;panel();announce();schedule();
    }
    return true;
  }
  document.addEventListener('keydown',e=>{
    if(!manual||e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey)return;
    if(e.key==='Escape'){
-     e.preventDefault();end();owner()?.querySelector('.beamKey').focus({preventScroll:true});return;
+     e.preventDefault();chosenTint=-1;end();owner()?.querySelector('.beamKey').focus({preventScroll:true});return;
    }
    if(e.target.matches('input,select,textarea')||e.target.closest('.playCues,.playTransport'))return;
    const axis={ArrowRight:[1,0],ArrowLeft:[-1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
@@ -632,7 +634,7 @@ const lightDesk=(()=>{
  function recall(spot){
    if(!spot||!ready()||!stage()||!Number.isInteger(spot.gel)||!gels[spot.gel]||
       !Number.isFinite(spot.u)||!Number.isFinite(spot.v))return;
-   gel=spot.gel;u=clamp(spot.u);v=clamp(spot.v);
+   gel=spot.gel;chosenTint=gel;u=clamp(spot.u);v=clamp(spot.v);
    phase=!quiet&&Number.isFinite(spot.phase)?spot.phase:0;
    manual=live=true;alpha=1;star=quiet?0:1;gather=performance.now()-640;
    pad.firstChild.hidden=true;panel();place();push(false);announce();
@@ -650,6 +652,16 @@ const theatre=(()=>{
    [5.8,'Парусник','Белый парусник выходит в море на фоне закатного солнца.','assets/play-sail.webp'],
    [13.4,'Маяк','Опускаются звёзды и месяц. Маяк на скале освещает парусник.','assets/play-beacon.webp']
  ];
+ const prints=['assets/beacon-amber.webp','assets/beacon-moon.webp','assets/beacon-rose.webp'];
+ function flatPalette(){
+   const picker=$('#flat-tones');picker.hidden=mode!=='flat'||cue!==2;
+   if(picker.hidden)return;
+   for(const b of picker.children)b.setAttribute('aria-pressed',String(Number(b.dataset.tint)===chosenTint));
+   const src=prints[chosenTint]||cues[2][3];
+   const image=$('#play-print');
+   if(image.getAttribute('src')!==src)image.src=src;
+   image.alt=cues[2][2]+' '+picker.querySelector('[aria-pressed=true]').title+'.';
+ }
  let active=false,playing=false,position=0,frame=0,epoch=0,mode='',cue=-1,automatic=false;
  const time=x=>'0:'+String(Math.floor(x)).padStart(2,'0');
  function html(){
@@ -658,7 +670,8 @@ const theatre=(()=>{
      '<h2 id="play-name" tabindex="-1">Бумажное море</h2>'+btn('poster-stage','afisha','Афиша'+icon('arrow'))+'</div>'+
      '<div class="playWindow" role="img"><span class="tug-note" hidden>Потяните занавес в сторону</span><img id="play-print" hidden alt=""></div>'+
      '<div class="playDesk"><div class="playConsole">'+
-     '<div class="showLine"><div class="lampRow">'+lightDesk.tools('show')+'<div class="showLabel">'+star()+'<span>Живая сцена</span></div></div>'+
+     '<div class="showLine"><div class="lampRow">'+lightDesk.tools('show')+
+     '<div id="flat-tones" class="beamTools" role="group" aria-label="Свет маяка" hidden>'+['Авторский свет','Янтарный свет','Лунный свет','Розовый свет'].map((label,i)=>btn('print-tone-'+i,'print-tone',i?'<i></i>':'Авто',i?'gel':'toneAuto','data-tint="'+(i-1)+'" data-gel="'+(i-1)+'" title="'+label+'" aria-label="'+label+'"')).join('')+'</div>'+'<div class="showLabel">'+star()+'<span>Живая сцена</span></div></div>'+
      '<div role="group" class="playCues" aria-label="Выбор картины">'+
      cues.map((c,i)=>btn('cue-'+i,'cue',c[1],'','data-no="'+i+'"')).join('')+'</div></div>'+
      '<div class="playTransport">'+btn('curtain-go','perform','Начать')+
@@ -675,7 +688,8 @@ const theatre=(()=>{
      $$('.playCues button').forEach((el,i)=>el.setAttribute('aria-pressed',String(i===cue)));
      $('.playWindow').setAttribute('aria-label',c[2]);
      const photo=$('#play-print');photo.hidden=mode!=='flat';
-     if(!photo.hidden)photo.src=c[3];
+     if(!photo.hidden&&cue!==2){photo.src=c[3];photo.alt=c[2]}
+     flatPalette();
    }
    const canPull=mode==='live'&&(!!grip||position<unfolded);
    $('.playWindow').classList.toggle('movable',canPull);
@@ -782,7 +796,8 @@ const theatre=(()=>{
  function exit(){grip=returnSpot=null;active=playing=automatic=false;cancelAnimationFrame(frame);mode=''}
  function act(action,el){
    if(!active)return false;
-   if(action==='perform'){automatic=false;if(playing)pause();else play()}
+   if(action==='print-tone'&&mode==='flat'&&cue===2){chosenTint=Number(el.dataset.tint);flatPalette()}
+   else if(action==='perform'){automatic=false;if(playing)pause();else play()}
    else if(action==='rewind'){seek(0);play()}
    else if(action==='cue')seek(cues[Number(el.dataset.no)][0]);
    else return false;
@@ -2182,9 +2197,9 @@ async function init(){
    const keepFrame=navigator.vendor==='Apple Computer, Inc.';
    const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'high-performance',preserveDrawingBuffer:keepFrame});
    if(!gl)throw Error('WebGL 2 недоступен');
-   const {makeView}=await import('./scene.js?v=1842');
+   const {makeView}=await import('./scene.js?v=1843');
    if(flat)return;
-   view=await makeView(canvas,gl,{onPose:pose=>{roomAudio.track(pose);seating.track(pose)},detailClick,onIntro,hover,settled:settle,change:(key,el)=>go(key,el),failed:failure,ready:()=>{failed='';reveal();modes()}});
+   view=await makeView(canvas,gl,{getTint:()=>chosenTint,onPose:pose=>{roomAudio.track(pose);seating.track(pose)},detailClick,onIntro,hover,settled:settle,change:(key,el)=>go(key,el),failed:failure,ready:()=>{failed='';reveal();modes()}});
    timings.instances++;
    if(flat)view.enable(false);else reveal();
  }catch(e){failure(e.message)}

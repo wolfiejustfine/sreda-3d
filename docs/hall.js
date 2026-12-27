@@ -171,7 +171,7 @@ function audience(materials,lite){
   geo.setIndex(faces);geo.computeVertexNormals();
   const turn={value:0},curtain={value:-1};
   const mat=new T.ShaderMaterial({
-    uniforms:{turn,curtain,cue:materials.uniforms.cue},side:T.DoubleSide,
+    uniforms:{turn,curtain,spill:materials.uniforms.spill,reply:materials.uniforms.reply,cue:materials.uniforms.cue},side:T.DoubleSide,
     vertexShader:`
       attribute vec3 dye;
       attribute vec2 role;
@@ -218,7 +218,7 @@ function audience(materials,lite){
     fragmentShader:`
       varying vec3 N,P,col,loc;
       varying float part;
-      uniform float cue,curtain;
+      uniform float cue,curtain;uniform vec3 reply;uniform vec4 spill;
       void main(){
         vec3 n=normalize(N),v=normalize(cameraPosition-P);
         float lit=max(0.,dot(n,normalize(vec3(-.72,.87,-.57))));
@@ -234,6 +234,13 @@ function audience(materials,lite){
           float night=smoothstep(6.4,10.3,curtain);
           c=c*mix(vec3(1.,.89,.85),vec3(.46,.59,.88),night)
              +mix(vec3(.44,.16,.03),vec3(.08,.27,.39),night)*rim*lit;
+        }
+        if(spill.x>0.){
+          float key=clamp(dot(n,normalize(vec3(.47,.91,-.92))),0.,1.);
+          float shoulder=smoothstep(.83,1.05,loc.y);
+          float seam=(rim*.40+key*.42+.16*key*key)*shoulder;
+          vec3 back=mix(vec3(1.,.59,.23),vec3(.15,.55,1.),spill.y);
+          c+=spill.x*seam*(.32*back+.15*reply*spill.z)*(.8+.34*weave);
         }
         c*=mix(.35,1.,smoothstep(.88,1.08,loc.y))*(.45+.55*cue);
         gl_FragColor=vec4(c,1.);

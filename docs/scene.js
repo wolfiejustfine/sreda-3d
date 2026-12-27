@@ -1,6 +1,6 @@
 import * as T from './vendor/three.js';
-import {palette,followShader} from './materials.js?v=1842';
-import {build} from './hall.js?v=184';
+import {palette,followShader} from './materials.js?v=1843';
+import {build} from './hall.js?v=1843';
 
 // Shift the optical axis into the portion of the image left free by the text.
 // In order: eye Y, Z, focal length in CSS px, principal point X/Y, film,
@@ -75,7 +75,7 @@ function pose(name,w,h,panel,route='home'){
  const f=Math.min(col*(phone?.81:1.055),span*1.85,h*.985);
  return [eye,6.04,f,mid,cy+(2.55-eye)*f/7.73,1,0,0,0];
 }
-export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready,onIntro,settled,hover}){
+export async function makeView(canvas,gl,{getTint,onPose,detailClick,change,failed,ready,onIntro,settled,hover}){
   let lost=false,error=null;
   const renderer=new T.WebGLRenderer({canvas,context:gl,alpha:false,antialias:false});
   renderer.debug.onShaderError=(gl,p,vs,fs)=>{
@@ -111,6 +111,27 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
   const inside = k => /^R\d+$/.test(k);
   const listener=new T.Vector3(), chairMatrix=new T.Matrix4();
   let seatTime=5.8;
+  // Find one visible seam. Reuse it until the projection changes.
+  let echoKey='',echoIndex=-1;
+  function foreground(){
+    const key=[aim,width,height].join('/');
+    if(key===echoKey)return echoIndex;
+    echoKey=key;echoIndex=-1;
+    let score=Infinity;
+    const bottom=height<=540&&width>height?-.63:-.50;
+    for(let i=0;i<50;i++){
+      if(i===11||i===13)continue;
+      assets.parts.chair.getMatrixAt(i,chairMatrix);
+      listener.set(0,.928,.035).applyMatrix4(chairMatrix);
+      const dz=camera.position.z-listener.z;
+      if(dz<.54||dz>3.1)continue;
+      listener.project(camera);
+      if(Math.abs(listener.x)>.88||listener.y<bottom||listener.y>.08||listener.z>1)continue;
+      const weight=Math.abs(listener.x)*.91+Math.abs(listener.y+.38)*1.25+dz*.17;
+      if(weight<score){score=weight;echoIndex=i}
+    }
+    return echoIndex;
+  }
   function seated(k){
     assets.parts.chair.getMatrixAt(Number(k.slice(1)),chairMatrix);
     const {x,y,z}=listener.set(0,1.307,-.27).applyMatrix4(chairMatrix);
@@ -267,6 +288,7 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
   }
   let lastSurface='';
   let rig=null,performanceState=null,playhead=0;
+  let locked=null,inMotion=false;
   let focus=null,lamp=null,lampInfo=null;
   function lightBounds(){
     if(!current||!active||lost||running||opening||!['home','stage'].includes(selectedRoute))return null;
@@ -296,7 +318,7 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
   const highlights=scene.getObjectByName('highlights');
   function fromSeat(t,playing){
     if(selectedRoute!=='seats'||!active||lost)return;
-    seatTime=t;
+    seatTime=t;inMotion=playing;
     if(running)return;
     try{
       if(playing&&sync&&gl.clientWaitSync(sync,0,0)===gl.TIMEOUT_EXPIRED)return;
@@ -310,7 +332,7 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
     if(selectedRoute!=='stage'||!active||lost)return;
     try{
       if(moving&&sync&&gl.clientWaitSync(sync,0,0)===gl.TIMEOUT_EXPIRED)return;
-      release();playhead=seconds;
+      release();playhead=seconds;inMotion=moving;
       const limit=software?165000:Math.max(budget.flight,480000);
       scale(moving?Math.min(quality,Math.sqrt(limit/(width*height))):quality);
       draw(destination());
@@ -345,7 +367,18 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
     if(useLamp&&!lamp)lamp=followspot(scene,lite,materials,canvas);
     lampInfo=lamp?.(useLamp?focus:null,playing,state,renderer.getPixelRatio())||null;
     if((playing||curtainIntro<1)&&!rig)rig=paperTheatre(scene,lite,materials);
-    performanceState=rig?.(playing,seatedView?seatTime:playhead,curtainIntro,lampInfo,seatedView)||null;
+    const when=seatedView?seatTime:playhead;
+    // The operator can move the lamp during the answer without changing
+    // the colour mid-sweep. Scrubbing back or choosing Auto releases the cue.
+    const choice=getTint();
+    if(!playing||when<12.68||choice<0||!inMotion)locked=null;
+    if(playing&&when>=12.68&&inMotion&&choice>=0&&locked===null)locked=choice;
+    performanceState=rig?.(playing,when,curtainIntro,lampInfo,seatedView,locked??choice,reduce)||null;
+    if(playing){
+      const onChair=seatedView&&inside(aim)&&!running?foreground():-1;
+      materials.uniforms.spill.value.w=onChair;
+      performanceState.reflectionSeat=onChair;
+    }
     mic.visible=!playing;
     if(highlights)highlights.visible=!playing;
     mic.position.x=film*3.98;mic.position.z=-film*1.24;
@@ -517,7 +550,7 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
     materials.uniforms.chairGlow.value=-1;
     if(prev!==route&&route==='seats'){seatTime=firstFrame??5.8;if(next==='BADGE')instant=true}
     if(prev==='seats'&&route!=='seats')instant=true;
-    if(prev!==route){focus=null;lampInfo=null;materials.uniforms.focusLamp.value.w=0}
+    if(prev!==route){locked=null;inMotion=false;focus=null;lampInfo=null;materials.uniforms.focusLamp.value.w=0}
     if(prev==='stage'||route==='stage')instant=true;
     if(prev!=='stage'&&route==='stage')playhead=firstFrame??0;
     selectedRoute=route;reduce=quiet;
@@ -719,8 +752,9 @@ export async function makeView(canvas,gl,{onPose,detailClick,change,failed,ready
 
 // Театр «Бумажное море». Единицы сцены — метры. Вся механика вычисляется
 // из положения ленты, поэтому перемотка не накапливает физическую ошибку.
+const gels=[[1,.704,.324],[.33,.79,1],[1,.34,.49]];
 function paperTheatre(scene,lite,materials){
- const {focusLamp,lampGel}=materials.uniforms;
+ const {focusLamp,lampGel,spill,reply}=materials.uniforms;
  let follow=null;
  const root=new T.Group();scene.add(root);
  const pi=Math.PI,sin=Math.sin,cos=Math.cos;
@@ -730,6 +764,7 @@ function paperTheatre(scene,lite,materials){
  void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`;
  const common=followShader+`varying vec2 v;
  uniform float t,dusk,openFold,home;
+ uniform vec4 spill;uniform vec3 reply;
  float grain(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z)-.5;}
  float pool(vec2 p,float s){
     if(s<0.&&focusLamp.w>=1.)return 0.;
@@ -742,7 +777,7 @@ function paperTheatre(scene,lite,materials){
  }
  function shader(frag,vert=vertex,extra={},add=false){
    return new T.ShaderMaterial({vertexShader:vert,fragmentShader:common+frag,side:T.DoubleSide,
-     uniforms:{focusLamp,lampGel,t:clock,dusk:night,openFold:travel,home:house,...extra},transparent:add,depthWrite:!add,
+     uniforms:{focusLamp,lampGel,spill,reply,t:clock,dusk:night,openFold:travel,home:house,...extra},transparent:add,depthWrite:!add,
      blending:add?T.AdditiveBlending:T.NormalBlending});
  }
  // Two independent pleated cloth surfaces. The trucks move first, then
@@ -766,6 +801,11 @@ function paperTheatre(scene,lite,materials){
    tint*=.53+.22*sin(v.y*3.14)+p*vec3(.48,.64,1.24)+q*vec3(.32,.68,1.42);
    tint+=vec3(.064,.049,.036)*p+vec3(.015,.056,.11)*q;
    tint*=1.-.52*smoothstep(.83,1.,v.x);
+   // The inner pleats catch the warm horizon, then the blue footlight.
+   float sideLight=exp(-5.4*v.x)*(.32+.68*sheen)*(.48+.52*(1.-v.y));
+   tint=mix(tint,tint*mix(vec3(.79,.66,.58),vec3(.39,.52,.78),dusk)
+      +sideLight*mix(vec3(.54,.24,.073),vec3(.145,.265,.47),dusk)
+      +reply*sideLight*.22*spill.z,spill.x);
    tint+=grain(v*vec2(512.,706.))*.024;
    if(focusLamp.w>0.)tint=strike(tint,vec3(fold.yz,.77),1.03);
    gl_FragColor=vec4(tint*(1.-home*(.72*(1.-smoothstep(.0,.32,t))+.4*smoothstep(.7,1.,openFold))),1.);
@@ -794,11 +834,11 @@ function paperTheatre(scene,lite,materials){
    set=new T.Group();root.add(set);
    // Cardstock flats are assembled once. Every moving unit is one batch
    // of triangles, including its coloured bevels and brass trimmings.
-   const ink=new T.ShaderMaterial({vertexColors:true,side:T.DoubleSide,uniforms:{focusLamp,lampGel,dusk:night,t:clock},
-    vertexShader:`varying vec3 pigment;varying vec3 point;
-     void main(){pigment=color;vec4 p=modelMatrix*vec4(position,1.);point=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}`,
+   const ink=new T.ShaderMaterial({vertexColors:true,side:T.DoubleSide,uniforms:{focusLamp,lampGel,spill,reply,dusk:night,t:clock},
+    vertexShader:`varying vec3 pigment;varying vec3 point;varying vec3 local;varying float layer;
+     void main(){local=position;layer=modelMatrix[3].z;pigment=color;vec4 p=modelMatrix*vec4(position,1.);point=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}`,
     fragmentShader:common.replace('varying vec2 v;','')+`
-      varying vec3 pigment;varying vec3 point;
+      varying vec3 pigment;varying vec3 point;varying vec3 local;varying float layer;
       void main(){
        if(point.z<.72 && (abs(point.x)>3.27 || point.y<.515))discard;
        vec3 c=pigment;
@@ -811,7 +851,33 @@ function paperTheatre(scene,lite,materials){
        float gold=smoothstep(.74,.97,c.r)*smoothstep(.56,.82,c.g);
        c*=mix(vec3(1.,.95,.89),vec3(.68,.81,1.),dusk*(1.-gold));
        c*=.93+.09*pool(point.xy,1.)+.12*pool(point.xy,-1.);
-       c+=.038*grain(point.xy*350.);
+       // Each cutout receives its own key. The back of the hull casts
+       // a moving contact shadow on the paper beneath it.
+       if(abs(layer+.236)<.001){
+         float hem=smoothstep(.04,.13,local.x)*(1.-smoothstep(.15,.43,local.x));
+         float cloth=step(.27,local.y)*step(.65,pigment.r)*step(.47,pigment.g);
+         float lit=smoothstep(-.30,.43,local.x);
+         c*=mix(vec3(.88,.77,.66),vec3(.48,.62,.86),dusk)+lit*vec3(.16,.18,.18);
+         c+=cloth*(vec3(.12,.083,.045)*(1.-dusk)+reply*(.057+.35*spill.z)*(.25+.75*hem));
+         c+=vec3(.23,.081,.026)*step(.68,pigment.r)*(1.-cloth);
+       }else if(abs(layer+.857)<.001){
+         float edge=smoothstep(-.30,.19,local.x);
+         float ledge=exp(-32.*abs(local.y-2.307));
+         c*=mix(vec3(.95,.97,1.),vec3(.39,.50,.66),edge)*(.99-.59*ledge);
+         if(local.y>2.495&&local.y<2.88)c+=reply*(.18+.54*spill.z)*step(.57,pigment.r);
+         c+=vec3(.095,.18,.25)*exp(-15.*abs(local.x+.253))*dusk;
+       }else if(point.y<1.78 && layer>-.7 && layer<.52){
+         float x=point.x;
+         float sail=-4.18+3.24*smoothstep(2.08,6.1,t)+1.62*smoothstep(6.1,10.22,t)-1.15*smoothstep(10.22,15.2,t);
+         float keel=exp(-2.2*(x-sail)*(x-sail)-17.*abs(point.y-1.10));
+         float band=x-mix(.58,1.67,dusk)+.13*sin(21.*point.y+2.*t);
+         float ripples=point.y*72.+1.33*sin(x*11.+layer*17.)+t*2.35;
+         float ribbon=exp(-3.9*band*band)*smoothstep(.17,.97,cos(ripples))*(.46+.54*sin(13.*x+layer*16.+t));
+         float under=1.-smoothstep(-.132,-.016,local.y);
+         c*=mix(vec3(.87,.86,.82),vec3(.54,.73,.92),dusk)*(1.-.33*under-.42*keel);
+         c+=ribbon*mix(vec3(.49,.26,.055),reply*(.17+.235*spill.z),dusk);
+       }
+       c+=.032*grain(point.xy*350.);
        if(focusLamp.w>0.)c=strike(c,point,.87);
        gl_FragColor=vec4(c,1.);
       }`});
@@ -862,7 +928,11 @@ function paperTheatre(scene,lite,materials){
       vec2 g=p*8.;vec2 j=floor(g);
       float k=grain(j);vec2 f=fract(g)-vec2(.5)-vec2(k,grain(j.yx+2.))*.72;
       c+=dusk*step(.22,k)*(1.-smoothstep(.003,.052,length(f)))*(.58+.27*sin(t*3.+k*82.));
-      c*=1.-.38*smoothstep(2.,3.18,abs(p.x));
+      c*=1.-.61*smoothstep(1.95,3.18,abs(p.x));
+      c*=mix(vec3(1.,.945,.905),vec3(.73,.82,.95),dusk);
+      vec2 penumbra=(p-vec2(1.77,1.43))*vec2(2.35,.72);
+      c*=1.-.49*dusk*exp(-dot(penumbra,penumbra));
+      c+=dusk*vec3(.045,.15,.235)*exp(-1.84*length(p-vec2(-1.19,3.06)));
       c+=grain(p*330.)*.036;
       if(focusLamp.w>0.)c=strike(c,vec3(p.x,p.y+.52,-1.62),.82);
       gl_FragColor=vec4(c,1.);
@@ -968,13 +1038,13 @@ function paperTheatre(scene,lite,materials){
      void main(){
        float d=abs(v.y-.5)/(.024+.47*v.x);
        float a=(1.-smoothstep(.86,1.,d))*(1.-smoothstep(.03,1.,v.x));
-       gl_FragColor=vec4(vec3(1.,.78,.41)*a*(.36+.36*exp(-6.*v.x))*dusk,1.);
+       gl_FragColor=vec4(mix(vec3(1.,.795,.49),reply,spill.z)*a*(.22+.19*spill.z+.47*exp(-6.*v.x))*dusk,1.);
      }`,vertex,{},true));
    const flash=mesh(set,new T.PlaneGeometry(1.87,1.87),shader(`
      void main(){
        vec2 p=v-.5;
        float a=.34*exp(-10.*length(p))+1.23*exp(-37.*length(p));
-       gl_FragColor=vec4(vec3(1.,.82,.38)*a*(1.+.42*cos(2.5*t))*dusk,1.);
+       gl_FragColor=vec4(mix(vec3(1.,.8,.42),reply,spill.z)*a*(.87+.85*spill.z)*dusk,1.);
      }`,vertex,{},true));
    // Spotlights are aimed at the deck. Rotate the housings, the light shafts
    // and the footprints from the same vector, leaving the central picture clear.
@@ -1017,7 +1087,7 @@ function paperTheatre(scene,lite,materials){
        }`.replace('SHADE',side>0?'vec3(.55,.79,1.)':'vec3(1.,.73,.38)'),vertex,{},true);
      const beam=mesh(set,new T.PlaneGeometry(1.91,1),mat);
      const foot=mesh(set,new T.PlaneGeometry(2.96,1.65),shader(`
-       void main(){vec2 p=v-.5;gl_FragColor=vec4(vec3(1.,.74,.44)*exp(-18.*dot(p,p))*.58,1.);}
+       void main(){vec2 p=v-.5;gl_FragColor=vec4(mix(vec3(1.,.65,.32),vec3(.14,.37,.69),dusk)*exp(-18.*dot(p,p))*.43,1.);}
      `,vertex,{},true));foot.rotation.x=-pi/2;
      return {metal,beam,foot,side};
    });
@@ -1032,7 +1102,8 @@ function paperTheatre(scene,lite,materials){
      });
      const lx=1.708+3.01*(1-ramp(5.5,9.3,t));
      rock.position.set(lx,.631,-.857);
-     const theta=pi+.32*sin(1.47*t-.91);
+     const sweep=ramp(11.9,13.22,t)*(1-ramp(13.64,15.,t));
+     const theta=pi+.32*sin(1.47*t-.91)*(1-sweep)+sweep*(.49-.094*(t-13.4));
      ray.rotation.z=theta;ray.position.set(lx+2.395*cos(theta),3.298+2.395*sin(theta),-.558);
      flash.position.set(lx,3.298,-.543);
      boat.position.set(-4.18+3.24*ramp(2.08,6.1,t)+1.62*ramp(6.1,10.22,t)-1.15*ramp(10.22,15.2,t),
@@ -1057,20 +1128,25 @@ function paperTheatre(scene,lite,materials){
      });
    };
  }
- return function update(active,t,intro,light,fromChair){
+ return function update(active,t,intro,light,fromChair,tint,still){
     follow=light;
     root.visible=active||intro<1;
+    spill.value.set(0,0,0,0);
     if(!root.visible)return null;
     if(active&&!set)poseSet=scenery();
     clock.value=active?t:intro*2.8;
     night.value=active?ramp(6.4,10.3,t):0;
     travel.value=active?Math.min(1,Math.max(0,(t-.39)/2.69)):ramp(.07,.96,intro);
     house.value=active?0:1;
+    // A single, continuous sweep. The whole effect is a function of show time.
+    const answer=active?(still?ramp(10.3,12.7,t):ramp(12.68,13.4,t)*(1-ramp(13.4,14.57,t))):0;
+    spill.value.set(active?ramp(.7,3.8,t):0,night.value,answer,fromChair?1:0);
+    reply.value.fromArray(gels[tint]||[1,.836,.54]);
     if(set)set.visible=active;
     if(active&&fromChair&&!wings)set.userData.extend();
     if(wings)wings.visible=!!fromChair;
     if(active)poseSet(t);
-    return {time:clock.value,curtain:travel.value,night:night.value,show:active};
+    return {time:clock.value,curtain:travel.value,night:night.value,show:active,answer,tint};
  };
 }
 
@@ -1156,7 +1232,7 @@ function followspot(scene,lite,materials,canvas){
        gl_FragColor=vec4((lampGel*.71+.29)*a*bright,1.);
      }`}));
  dust.frustumCulled=false;dust.renderOrder=38;group.add(dust);
- const gels=[[1,.704,.324],[.33,.79,1],[1,.34,.49]];
+
  return function update(d,stage,state,pixelRatio){
    if(!d){group.visible=false;focusLamp.value.w=0;return null}
    const [eye,z,f,cx,cy,film,close,yaw,x]=state;

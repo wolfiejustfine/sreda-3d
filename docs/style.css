@@ -1536,3 +1536,9 @@ body[data-page=seats] #light{background:linear-gradient(180deg,#100b09f7 0%,tran
  .seatWindow .seatStar{top:8px;left:12px;transform:none;font-size:12px;padding:0 10px;gap:6px}
  .seatWindow .seatStar .spark{width:15px;height:15px}
 }
+
+/* The static show offers the same three beacon colours, with no moving beam. */
+body[data-page=stage][data-mode=flat] #flat-tones:not([hidden]){display:flex;padding-right:4px}
+#flat-tones:not([hidden])+.showLabel{display:none}
+#flat-tones .toneAuto{height:44px;padding:0 12px;color:var(--ivory);border-right:1px solid #ffebc748}
+#flat-tones .toneAuto[aria-pressed=true]{color:var(--gold);text-decoration:underline;text-underline-offset:5px}
